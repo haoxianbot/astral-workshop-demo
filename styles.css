@@ -46,7 +46,18 @@ html, body {
   color: var(--ink-brown);
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
+  /* I28-01: disable long-press selection / iOS callout menu (portal compliance). */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
+/* I28-01: inputs and the copyable anon diagnostic keep selection and the system menu. */
+input, textarea, select, [contenteditable=""], [contenteditable="true"], #anonDiagText {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+img { -webkit-user-drag: none; }
 
 body.debug-mode .debug-only { display: inline !important; }
 body.debug-mode .debug-only[hidden] { display: inline !important; }
@@ -560,6 +571,8 @@ body.shell-covered .hud-bottom {
 
 .board-wrap {
   position: relative;
+  /* I22 F-ITCHM-01: board swipes must not be taken over by browser pan/zoom gestures. */
+  touch-action: none;
   z-index: 1;
   min-height: 0;
   width: 100%;
@@ -591,6 +604,8 @@ body.shell-covered .hud-bottom {
 #board,
 .board-island {
   display: block;
+  /* I22 F-ITCHM-01: keep touch drags as pointer events (no pointercancel from scrolling). */
+  touch-action: none;
   max-width: none;
   max-height: none;
   border: none;
@@ -745,11 +760,44 @@ body.shell-covered .hud-bottom {
 .banner.above-dock.show {
   bottom: calc(max(0.55rem, var(--sab)) + 6.4rem);
 }
+/* I25-02 (S-I23-02): while the win card is open, lift the win toast above the bottom
+   action dock (hud-bottom overlays board-wrap). Same offset as .banner.above-dock.
+   Closing the win card sets #winOverlay hidden again, so later banners keep their place. */
+.board-wrap:has(> #winOverlay:not([hidden])) > #banner.show:not(.chart-safe) {
+  bottom: calc(max(0.55rem, var(--sab)) + 6.4rem);
+}
 #btnAboutCodex {
   white-space: nowrap;
   flex: 1.6 1 auto;
   padding-left: 0.7rem;
   padding-right: 0.7rem;
+}
+/* Short viewports (e.g. 640x480 embed): fit the toast between the win card and the dock. */
+@media (max-height: 520px) {
+  .board-wrap:has(> #winOverlay:not([hidden])) > #banner.show:not(.chart-safe) {
+    bottom: calc(max(0.55rem, var(--sab)) + 3.65rem);
+  }
+}
+/* Short landscape (e.g. 844x390): the win card reaches the dock, so park the toast
+   in the free strip left of the win card. */
+@media (orientation: landscape) and (max-height: 430px) {
+  .board-wrap:has(> #winOverlay:not([hidden])) > #banner.show:not(.chart-safe) {
+    left: max(4px, var(--sal));
+    right: auto;
+    transform: none;
+    max-width: 150px;
+    bottom: auto;
+    top: 50%;
+    translate: 0 -50%;
+  }
+}
+/* I32-01 (S-I31-01): short portrait (e.g. 360x640) — the win card's stacked buttons reach
+   into the lifted win toast (ja / en). Drop the toast into the gap between the lowest
+   win-card button and the bottom dock. */
+@media (orientation: portrait) and (max-height: 700px) {
+  .board-wrap:has(> #winOverlay:not([hidden])) > #banner.show:not(.chart-safe) {
+    bottom: calc(max(0.55rem, var(--sab)) + 4.6rem);
+  }
 }
 .banner.ok { border-color: rgba(61, 154, 106, 0.7); color: #2a6b48; }
 .banner.deadlock { border-color: rgba(196, 90, 60, 0.7); color: #8a3a28; }
@@ -835,6 +883,30 @@ body.chart-open .banner.show,
 @keyframes winTwinkle {
   0%, 100% { opacity: 0.78; }
   50% { opacity: 1; }
+}
+/* I36-03: per-star pop reveal + 3rd star halo */
+.win-star {
+  display: inline-block;
+}
+.win-star.is-pending {
+  opacity: 0;
+  transform: scale(0.2);
+}
+.win-star.is-popping {
+  animation: star-pop 220ms cubic-bezier(0.22, 1, 0.36, 1) 1 both;
+}
+.win-star.is-popping.is-third-glow {
+  animation: star-pop 220ms cubic-bezier(0.22, 1, 0.36, 1) 1 both,
+             star-third-glow 220ms ease-out 1 both;
+}
+@keyframes star-pop {
+  0% { opacity: 0; transform: scale(0.2); }
+  68% { opacity: 1; transform: scale(1.25); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes star-third-glow {
+  0% { text-shadow: 0 0 14px rgba(245, 222, 158, 0.95), 0 0 24px rgba(212, 161, 67, 0.85), 0 1px 0 var(--ink-stroke); }
+  100% { text-shadow: 0 1px 0 var(--ink-stroke); }
 }
 
 /* —— M3 replay dock (sits above bottom HUD; no z-overlap) —— */
@@ -1569,6 +1641,20 @@ body.replay-active #hintDrawer { display: none !important; }
   gap: 0.5rem;
   margin-bottom: 0.35rem;
 }
+
+/* I33-01: keep the hint drawer header (title + Close) pinned while the panel scrolls,
+   so Close stays visible and tappable after tier 1/2 hints are revealed.
+   Opaque background so content scrolling underneath does not show through. */
+.hint-drawer-head {
+  position: sticky;
+  top: -0.85rem;
+  z-index: 2;
+  margin: -0.85rem -1rem 0.35rem;
+  padding: 0.85rem 1rem 0.3rem;
+  border-radius: 10px 10px 0 0;
+  background-color: #F6EEDB;
+  background-image: linear-gradient(180deg, #FFFAEC, #F6EEDB);
+}
 .hint-drawer-head h2 {
   margin: 0;
   font-family: var(--font-display);
@@ -1664,7 +1750,8 @@ body.hint-open .hud-top {
     bottom: 0;
     top: auto;
     width: 100%;
-    max-height: min(44dvh, 360px);
+    /* I42-01: was min(44dvh, 360px); outer sheet must not cap the taller panel. */
+    max-height: min(70dvh, 540px);
     align-items: flex-end;
     justify-content: center;
     padding:
@@ -1678,7 +1765,8 @@ body.hint-open .hud-top {
   }
   body.hint-open #hintDrawer .hint-drawer-panel {
     width: min(420px, 96%);
-    max-height: min(38dvh, 300px);
+    /* I42-01: was min(38dvh, 300px); taller sheet keeps Tier 3 above the fold on portrait phones. */
+    max-height: min(58dvh, 440px);
     pointer-events: auto;
     box-shadow: 0 10px 28px rgba(90, 55, 20, 0.28);
   }
@@ -1741,13 +1829,13 @@ body.hint-open .hud-top {
    landscape / desktop sidebar paths stay unchanged. */
 @media (orientation: landscape) and (max-height: 639.98px) {
   body.hint-open .board-wrap {
-    padding-right: calc(min(200px, 30vw) + 0.5rem);
+    padding-right: calc(min(248px, 38vw) + 0.5rem);
   }
   body.hint-open .hud-top {
-    right: calc(min(200px, 30vw) + 0.35rem);
+    right: calc(min(248px, 38vw) + 0.35rem);
   }
   body.hint-open .hud-bottom {
-    right: min(200px, 30vw);
+    right: min(248px, 38vw);
     visibility: visible !important;
   }
   body.shell-covered .hud-bottom,
@@ -1761,7 +1849,7 @@ body.hint-open .hud-top {
     right: 0;
     bottom: 0;
     left: auto;
-    width: min(200px, 30vw);
+    width: min(248px, 38vw);
     max-height: none;
     align-items: stretch;
     justify-content: stretch;
@@ -2853,6 +2941,9 @@ body.editor-open #hintDrawer { display: none !important; }
   font-size: 0.88rem;
 }
 .daily-today {
+  /* S-I27-01: override .parchment-page width: min(520px, 94vw) so narrow screens do not overflow. */
+  width: auto;
+  max-width: 100%;
   padding: 0.75rem 0.85rem;
   margin-bottom: 0.85rem;
   border: 1.75px solid rgba(74, 56, 40, 0.35);
@@ -2871,11 +2962,41 @@ body.editor-open #hintDrawer { display: none !important; }
   color: var(--ink-soft);
   font-size: 0.9rem;
 }
+/* I36-03: daily reward granted seal-stamp cue */
+@keyframes seal-stamp {
+  0% { transform: scale(1.6); }
+  65% { transform: scale(0.95); }
+  100% { transform: scale(1); }
+}
+.daily-streak-line.seal-stamp {
+  display: inline-block;
+  transform-origin: left center;
+  animation: seal-stamp 320ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+/* I34-02: gentle hint on challenge-tier daily, hidden once stamped. */
+.daily-hard-hint {
+  margin: 0.35rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.daily-hard-hint[hidden] { display: none !important; }
 .daily-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.45rem;
   margin-top: 0.7rem;
+}
+/* I27 D5: plain-text copy button shares the row with the PNG card button. */
+#btnDailyCopy[hidden] { display: none !important; }
+#btnDailyCopy,
+#btnDailyShare { min-height: var(--touch-min, 44px); }
+/* I27 D6: today's (UTC) daily already cleared — a quiet ✓ after the entry label. */
+#btnSplashDaily.daily-done::after,
+#btnChartDaily.daily-done::after {
+  content: " ✓";
+  font-weight: 700;
+  color: var(--copper-deep, currentColor);
 }
 .daily-cal-nav {
   display: flex;
@@ -3547,4 +3668,198 @@ body.portal-mode #btnAgeBadge {
     0 3px 0 #6e4a22,
     0 8px 18px rgba(90, 55, 20, 0.32),
     inset 0 0 0 1px rgba(255, 246, 220, 0.55);
+}
+
+/* I22 F-ITCHM-03: Tip, hint-drawer Close and About Close hit boxes >= 44x44.
+   Visual art is unchanged: Tip keeps its painted size via background-size and only
+   its (transparent) button box grows; the two Close buttons only gain min size. */
+#btnHint.wood-seal,
+.hud-top-actions #btnHint.wood-seal,
+html[lang^="en"] #btnHint.wood-seal,
+html[lang^="ja"] #btnHint.wood-seal {
+  min-width: 44px;
+  min-height: 44px;
+}
+.hud-top-actions #btnHint.wood-seal {
+  background-size: min(100%, 48px) min(100%, 44px);
+  background-repeat: no-repeat;
+}
+#btnCloseHint.wood-ribbon,
+.hint-drawer-head #btnCloseHint {
+  min-width: 44px;
+  min-height: 44px;
+}
+#aboutClose.wood-plaque,
+.about-card #aboutClose {
+  min-height: 44px;
+}
+
+/* I42-01: short landscape side rail (e.g. 640x480) — keep Close inside the rail and Tier 3 visible. */
+@media (orientation: landscape) and (max-height: 639.98px) {
+  .hint-drawer-head #btnCloseHint {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  body.hint-open #hintDrawer .hint-drawer-panel {
+    padding: 0.6rem 0.7rem 0.6rem;
+  }
+  body.hint-open #hintDrawer .hint-drawer-head {
+    margin: -0.6rem -0.7rem 0.25rem;
+    padding: 0.6rem 0.7rem 0.25rem;
+  }
+  body.hint-open #hintDrawer .hint-drawer-lead {
+    margin: 0.1rem 0 0.35rem;
+  }
+  body.hint-open #hintDrawer .hint-level-whisper {
+    margin: 0.1rem 0 0.3rem;
+  }
+  body.hint-open #hintDrawer .hint-tiers {
+    gap: 0.35rem;
+  }
+}
+
+/* I42-01: portrait bottom sheet — slightly tighter copy spacing above the tiers. */
+@media (max-width: 1099.98px) and (orientation: portrait) {
+  body.hint-open #hintDrawer .hint-drawer-lead {
+    margin: 0.1rem 0 0.35rem;
+  }
+  body.hint-open #hintDrawer .hint-level-whisper {
+    margin: 0.1rem 0 0.3rem;
+  }
+}
+
+/* I42-02: win-card sector progress line and daily star chart hook (elements injected by app.js). */
+#winSectorProgress {
+  margin: 0.3rem 0 0.7rem !important;
+  font-size: 0.74rem;
+  line-height: 1.4;
+  opacity: 0.88;
+}
+#winSectorProgress[hidden],
+#btnWinDaily[hidden] { display: none !important; }
+#btnWinDaily.win-daily-hook {
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.25;
+}
+@media (max-height: 520px) {
+  #winSectorProgress {
+    margin: 0.15rem 0 0.4rem !important;
+    font-size: 0.7rem;
+  }
+}
+
+/* I42-02: on short viewports keep the taller win card (sector line / daily hook) clear of the win toast and bottom dock. */
+@media (max-height: 700px) {
+  .win-card:has(> #winSectorProgress:not([hidden])) {
+    padding-top: 0.55rem;
+    padding-bottom: 0.55rem;
+  }
+  .win-card:has(> #winSectorProgress:not([hidden])) .win-stars {
+    min-height: 1.3rem;
+    font-size: 1.35rem;
+  }
+  .win-card:has(> #winSectorProgress:not([hidden])) h2#winOverlayTitle {
+    margin: 0.2rem 0 0.1rem;
+  }
+  .win-card:has(> #winSectorProgress:not([hidden])) #winClearMode {
+    margin-bottom: 0.25rem;
+  }
+  .win-card:has(> #winSectorProgress:not([hidden])) .win-star-meta {
+    margin-top: 0.2rem !important;
+  }
+  .win-card > #winSectorProgress {
+    margin: 0.1rem 0 0.45rem !important;
+  }
+}
+@media (max-height: 520px), (orientation: portrait) and (max-width: 430px) and (max-height: 700px) {
+  .win-card:has(#btnWinDaily:not([hidden])) .win-actions {
+    gap: 0.3rem;
+  }
+  .win-card:has(#btnWinDaily:not([hidden])) .win-actions .touch-target {
+    padding-top: 0.38rem;
+    padding-bottom: 0.38rem;
+  }
+}
+
+/* F-I42-01: win overlay must paint above the bottom dock (.hud-bottom, z 12) and the toast (#banner, z 14).
+   .board-wrap is its own stacking context (z 1), so it is lifted while the win overlay is open;
+   modals outside it (star chart 50, daily 90, share card 92, hint drawer 45) stay above. */
+.board-wrap:has(> #winOverlay:not([hidden])) {
+  z-index: 13;
+}
+.win-overlay {
+  z-index: 15;
+}
+/* F-I42-01: the transient win toast never covers the win card. */
+.board-wrap:has(> #winOverlay:not([hidden])) > #banner {
+  display: none !important;
+}
+/* F-I42-01: short landscape (e.g. 844x390) — widen the win card while the daily hook shows so the
+   hook shares the last button row instead of adding a row that runs under the bottom dock. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .win-card.parchment-page:has(#btnWinDaily:not([hidden])) {
+    width: min(640px, 94vw);
+    /* CJK locales wrap the title; nudge the card up so it clears the bottom dock. */
+    translate: 0 -6px;
+  }
+}
+
+/* I29-02: gentle anti-frustration nudge on the hint button. Warm gold ring/glow, distinct
+   from the red #btnUndo deadlock highlight. Outline + box-shadow only: no size or layout change. */
+#btnHint.hint-nudge {
+  outline: 2px solid rgba(232, 184, 74, 0.9);
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 4px rgba(240, 196, 96, 0.32),
+    0 0 14px 3px rgba(240, 196, 96, 0.55),
+    0 6px 14px rgba(90, 55, 20, 0.18);
+}
+#btnHint.hint-nudge.hint-nudge-flash {
+  animation: hint-nudge-glow 0.8s ease-in-out 3;
+}
+@keyframes hint-nudge-glow {
+  0%, 100% {
+    outline-color: rgba(232, 184, 74, 0.9);
+    box-shadow:
+      0 0 0 4px rgba(240, 196, 96, 0.32),
+      0 0 14px 3px rgba(240, 196, 96, 0.55),
+      0 6px 14px rgba(90, 55, 20, 0.18);
+  }
+  50% {
+    outline-color: rgba(232, 184, 74, 0.35);
+    box-shadow:
+      0 0 0 2px rgba(240, 196, 96, 0.12),
+      0 0 6px 1px rgba(240, 196, 96, 0.22),
+      0 6px 14px rgba(90, 55, 20, 0.18);
+  }
+}
+/* Reduced motion: keep the static soft emphasis, never blink (glow is kept, unlike the deadlock rule). */
+@media (prefers-reduced-motion: reduce) {
+  #btnHint.hint-nudge.hint-nudge-flash { animation: none !important; }
+}
+html.reduced-motion #btnHint.hint-nudge.hint-nudge-flash,
+body.reduced-motion #btnHint.hint-nudge.hint-nudge-flash {
+  animation: none !important;
+}
+
+/* I36-03: reduced-motion overrides for seal-stamp and star-pop */
+@media (prefers-reduced-motion: reduce) {
+  .daily-streak-line.seal-stamp,
+  .win-star.is-popping,
+  .win-star.is-popping.is-third-glow {
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+}
+html.reduced-motion .daily-streak-line.seal-stamp,
+body.reduced-motion .daily-streak-line.seal-stamp,
+html.reduced-motion .win-star.is-popping,
+body.reduced-motion .win-star.is-popping,
+html.reduced-motion .win-star.is-popping.is-third-glow,
+body.reduced-motion .win-star.is-popping.is-third-glow {
+  animation: none !important;
+  transform: none !important;
+  opacity: 1 !important;
 }

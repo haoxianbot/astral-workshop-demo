@@ -162,10 +162,37 @@ import {
     },
   });
 
+  // I22 F-ITCHM-02: cross-origin portal iframes can report pointer:fine / maxTouchPoints 0
+  // on real touch devices. Once a genuine touch pointer event is seen, treat as touch.
+  let touchPointerSeen = false;
+  function noteTouchPointer(e) {
+    if (touchPointerSeen || !e || e.pointerType !== "touch") return;
+    touchPointerSeen = true;
+    try { refreshTouchCopy(); } catch (_) {}
+  }
+  function refreshTouchCopy() {
+    try { syncSwipeCoach(); } catch (_) {}
+    try {
+      const bubble = $("#narrativeBubble");
+      if (bubble && !bubble.hidden) repaintNarrativeForLocale();
+    } catch (_) {}
+    try {
+      if (hintActive || ($("#hintDrawer") && !$("#hintDrawer").hidden)) {
+        const whisperEl = $("#hintLevelWhisper");
+        const copy = Narrative.levelCopy(currentId);
+        if (whisperEl && copy && copy.whisper) whisperEl.textContent = deviceWhisper(currentId, copy.whisper);
+        refreshHintDrawer();
+      }
+    } catch (_) {}
+  }
+
   function isPrimaryTouch() {
     try {
+      if (touchPointerSeen) return true;
       if (typeof matchMedia !== "function") return false;
       if (matchMedia("(pointer: coarse)").matches) return true;
+      if (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0 &&
+          typeof matchMedia === "function" && matchMedia("(any-pointer: coarse)").matches) return true;
       const touches = typeof navigator !== "undefined" ? navigator.maxTouchPoints : 0;
       if (touches > 0 && matchMedia("(hover: none)").matches && !matchMedia("(pointer: fine)").matches) return true;
       if (!matchMedia("(any-pointer: fine)").matches && typeof window !== "undefined" && window.innerWidth < 760) return true;
@@ -325,12 +352,247 @@ import {
   // ambient/idle freeze the cross on the last frame, or stop painting before it ends.
   const REJECT_FLASH_MS = 500;
 
+  // I38: First-screen critical assets (Tier 0 — 28 images). All other images & 23 OGGs are deferred.
+  const TIER0_ASSETS = [
+    "m6-storybook/cover_storybook.webp",
+    "m6-storybook/bg_play_storybook.webp",
+    "m6-storybook/ui_panel_parchment.png",
+    "m6-storybook/ui_btn_primary.png",
+    "m6-storybook/ui_btn_secondary.png",
+    "m6-storybook/ui_btn_circle_brass.png",
+    "m7-unified/ui/icon_sound_on.png",
+    "m7-unified/ui/icon_sound_off.png",
+    "m7-unified/ui/icon_levels.png",
+    "m7-unified/ui/icon_swap.png",
+    "m7-unified/ui/icon_undo.png",
+    "m7-unified/ui/icon_reset.png",
+    "m7-unified/ui/icon_wait.png",
+    "m7-unified/ui/icon_rewind.png",
+    "m7-unified/tiles/wall_north.png",
+    "m7-unified/tiles/floor_north.png",
+    "m7-unified/tiles/goal_altar.png",
+    "m7-unified/tiles/goal_altar_active.webp",
+    "m7-unified/tiles/island_skirt_south.webp",
+    "m7-unified/tiles/decal_moss_01.webp",
+    "m7-unified/tiles/prop_lamp_post.webp",
+    "m7-unified/mechanisms/mech_crate.png",
+    "m7-unified/mechanisms/mech_crate_slotted.webp",
+    "m7-unified/characters/char_cheng.png",
+    "m7-unified/characters/char_cheng_n.webp",
+    "m7-unified/characters/char_cheng_e.webp",
+    "m7-unified/characters/char_cheng_push.webp",
+    "m7-unified/characters/char_cheng_cheer.webp",
+  ];
+  const TIER0_ASSET_SET = new Set(TIER0_ASSETS);
+  const HTML_PRELOADED_ASSETS = new Set(["m6-storybook/bg_starchart_parchment.webp"]);
+
+  const DEFERRED_HERO_ASSETS = [
+    "m7-unified/characters/char_suling.png",
+    "m7-unified/characters/char_suling_n.webp",
+    "m7-unified/characters/char_suling_e.webp",
+    "m7-unified/characters/char_suling_pull.webp",
+    "m7-unified/characters/char_suling_cheer.webp",
+    "m7-unified/characters/char_ni.png",
+    "m7-unified/characters/char_ni_n.webp",
+    "m7-unified/characters/char_ni_e.webp",
+    "m7-unified/characters/char_ni_swap.webp",
+    "m7-unified/characters/char_ni_cheer.webp",
+    "m7-unified/characters/char_man.png",
+    "m7-unified/characters/char_man_n.webp",
+    "m7-unified/characters/char_man_e.webp",
+    "m7-unified/characters/char_man_cheer.webp",
+  ];
+  const DEFERRED_WATER_ASSETS = [
+    "m7-unified/tiles/water_deep.png",
+    "m7-unified/tiles/current_n.png",
+    "m7-unified/tiles/current_s.png",
+    "m7-unified/tiles/current_e.png",
+    "m7-unified/tiles/current_w.png",
+  ];
+  const DEFERRED_BEAM_ASSETS = [
+    "m7-unified/mechanisms/mech_prism_emitter.png",
+    "m7-unified/mechanisms/mech_prism_emitter_charged.webp",
+    "m7-unified/mechanisms/mech_prism_receiver.png",
+    "m7-unified/beams/beam_blue_wave.png",
+    "m7-unified/beams/beam_green_leaf.png",
+    "m7-unified/beams/beam_orange_diamond.png",
+    "m7-unified/beams/beam_purple_star.png",
+    "m7-unified/beams/beam_red_triangle.png",
+    "m7-unified/beams/beam_yellow_sun.png",
+    "m7-unified/beams/gate_blue_wave.png",
+    "m7-unified/beams/gate_green_leaf.png",
+    "m7-unified/beams/gate_orange_diamond.png",
+    "m7-unified/beams/gate_purple_star.png",
+    "m7-unified/beams/gate_red_triangle.png",
+    "m7-unified/beams/gate_yellow_sun.png",
+  ];
+  const DEFERRED_EAST_ASSETS = [
+    "m7-unified/tiles/floor_east.png",
+    "m7-unified/tiles/wall_east.png",
+    "m6-storybook/bg_play_east.webp",
+    "m7-unified/mechanisms/mech_mirror_fixed.png",
+    "m7-unified/mechanisms/mech_mirror_fixed_hi.webp",
+    "m7-unified/mechanisms/mech_mirror_pushable.png",
+    "m7-unified/mechanisms/mech_mirror_pushable_hi.webp",
+    "m7-unified/characters/fx_yinying.png",
+    "m7-unified/characters/fx_yinying_shimmer.webp",
+    ...DEFERRED_HERO_ASSETS,
+  ];
+  const DEFERRED_SOUTH_ASSETS = [
+    "m7-unified/tiles/floor_south.png",
+    "m7-unified/tiles/wall_south.png",
+    "m6-storybook/bg_play_south.webp",
+    ...DEFERRED_WATER_ASSETS,
+    "m7-unified/mechanisms/mech_lotus.png",
+    "m7-unified/mechanisms/mech_lotus_carry.webp",
+    "m7-unified/mechanisms/mech_pebble.png",
+    ...DEFERRED_HERO_ASSETS,
+  ];
+  const DEFERRED_WEST_ASSETS = [
+    "m7-unified/tiles/floor_west.png",
+    "m7-unified/tiles/wall_west.png",
+    "m6-storybook/bg_play_west.webp",
+    ...DEFERRED_BEAM_ASSETS,
+    ...DEFERRED_HERO_ASSETS,
+  ];
+  const DEFERRED_HUB_ASSETS = [
+    "m7-unified/tiles/floor_hub.png",
+    "m7-unified/tiles/wall_hub.png",
+    "m7-unified/tiles/seam_vertical.png",
+    "m7-unified/tiles/seam_horizontal.png",
+    ...DEFERRED_WATER_ASSETS,
+    "m7-unified/mechanisms/mech_mirror_fixed.png",
+    "m7-unified/mechanisms/mech_mirror_fixed_hi.webp",
+    "m7-unified/mechanisms/mech_mirror_pushable.png",
+    "m7-unified/mechanisms/mech_mirror_pushable_hi.webp",
+    "m7-unified/mechanisms/mech_lotus.png",
+    "m7-unified/mechanisms/mech_lotus_carry.webp",
+    "m7-unified/mechanisms/mech_pebble.png",
+    "m7-unified/characters/fx_yinying.png",
+    "m7-unified/characters/fx_yinying_shimmer.webp",
+    ...DEFERRED_BEAM_ASSETS,
+    ...DEFERRED_HERO_ASSETS,
+  ];
+
+  function deferredAssetsForWorld(rawWorld, parsed) {
+    const s = String(rawWorld || "").toLowerCase();
+    if (s.indexOf("east") >= 0 || s.indexOf("mercury") >= 0 || s.indexOf("mirror") >= 0) {
+      return DEFERRED_EAST_ASSETS;
+    }
+    if (s.indexOf("south") >= 0 || s.indexOf("tidal") >= 0) {
+      return DEFERRED_SOUTH_ASSETS;
+    }
+    if (s.indexOf("west") >= 0 || s.indexOf("prism") >= 0) {
+      return DEFERRED_WEST_ASSETS;
+    }
+    if (s.indexOf("seam") >= 0 || s.indexOf("fusion") >= 0 || s.indexOf("hub") >= 0 || s.indexOf("hidden") >= 0) {
+      return DEFERRED_HUB_ASSETS;
+    }
+    // clockwork_north: north_01 is 100% covered by Tier 0; only prioritize extra heroes for multi-hero levels.
+    const ents = (parsed && Array.isArray(parsed.entities)) ? parsed.entities : [];
+    const heroCountInMeta = ents.filter((e) => e && (e.kind === "hero" || e.kind === 0)).length;
+    if (heroCountInMeta > 1) return DEFERRED_HERO_ASSETS;
+    return [];
+  }
+
+  function starChartDeferredAssets(domain) {
+    const d = domain || "north";
+    return [
+      "m7-unified/ui/bg_starchart_upgrade.webp",
+      "m7-unified/ui/emblem_domain_" + d + ".webp",
+      "m7-unified/ui/star_node_cleared.png",
+      "m7-unified/ui/star_node_current.png",
+      "m7-unified/ui/star_node_locked.png",
+    ];
+  }
+
+  function prioritizeLevelAssets(rawWorld, parsed) {
+    const list = deferredAssetsForWorld(rawWorld, parsed);
+    if (list.length) AssetLoader.prioritize(list);
+  }
+
+  function isTerrainAssetFile(file) {
+    return /(?:^|\/)(?:tiles\/|floor_|wall_|goal_altar|island_skirt|decal_moss|prop_lamp|water_deep|current_|seam_)/i.test(file);
+  }
+
+  function isBoardAssetFile(file) {
+    return /(?:^|\/)(?:characters\/|mechanisms\/|beams\/|sprites\/|char_|mech_|beam_|gate_|fx_yinying)/i.test(file);
+  }
+
+  function isStarChartAssetFile(file) {
+    return /(?:^|\/)(?:bg_starchart_upgrade|emblem_domain_|star_node_)/i.test(file);
+  }
+
+  function isPortraitAssetFile(file) {
+    return /(?:^|\/)portrait_/i.test(file);
+  }
+
+  function onDeferredAssetLoaded(file, kind) {
+    if (kind === "image") {
+      if (isTerrainAssetFile(file)) {
+        terrainOwner = null;
+        if (typeof wakeBoard === "function") wakeBoard("assets");
+      } else if (isBoardAssetFile(file)) {
+        if (typeof wakeBoard === "function") wakeBoard("assets");
+      }
+      if (isStarChartAssetFile(file)) {
+        const sc = typeof $ === "function" ? $("#starChart") : null;
+        if (sc && typeof overlayLogicallyOpen === "function" && overlayLogicallyOpen(sc, { mode: "class" })) {
+          renderStarChart();
+        }
+      }
+      if (isPortraitAssetFile(file)) {
+        const bubble = typeof $ === "function" ? $("#narrativeBubble") : null;
+        if (bubble && !bubble.hidden) {
+          const pImg = bubble.querySelector(".narrative-portrait");
+          if (pImg && pImg.dataset && pImg.dataset.pendingPortrait === file) {
+            pImg.src = "./assets/" + file;
+            pImg.classList.remove("is-missing");
+            delete pImg.dataset.pendingPortrait;
+          }
+        }
+      }
+    } else if (kind === "audio") {
+      if (/^audio\/bgm_/i.test(file) && typeof AudioFX !== "undefined" && AudioFX && AudioFX.scene) {
+        const trackFile = AudioFX.TRACK_FILES && AudioFX.TRACK_FILES[AudioFX.scene];
+        if (trackFile === file) {
+          try {
+            AudioFX.setScene(AudioFX.scene, { dur: 0.6 });
+          } catch (_) {}
+        }
+      }
+    }
+  }
+
+  function classifyDeferredPriority(file, initialSet) {
+    if (initialSet && initialSet.has(file)) return 0;
+    if (/^audio\/sfx_.*\.ogg$/i.test(file)) return 1;
+    if (file === "audio/bgm_cover.ogg" || file === "audio/bgm_north.ogg") return 2;
+    if (DEFERRED_EAST_ASSETS.indexOf(file) >= 0) return 3;
+    if (isStarChartAssetFile(file)) return 4;
+    if (isPortraitAssetFile(file)) return 5;
+    if (/^audio\/bgm_.*\.ogg$/i.test(file)) return 6;
+    return 7;
+  }
+
   const AssetLoader = {
     manifest: null,
     images: new Map(),
     audioBuffers: new Map(),
     audioCtx: null,
     ready: false,
+    status: new Map(),
+    inFlight: new Map(),
+    deferredFiles: [],
+    bgQueue: [],
+    bgQueuedSet: new Set(),
+    bgStarted: false,
+    bgActive: 0,
+    bgConcurrency: 3,
+    bgScheduled: false,
+    normalizeKey(file) {
+      return String(file || "").replace(/^\.\//, "").replace(/^assets\//, "");
+    },
     async init() {
       try {
         const res = await fetch("./assets/manifest.json");
@@ -367,32 +629,102 @@ import {
         const stem = file.replace(/\.wav$/i, "").split("/").pop();
         return !oggStems.has(stem);
       });
-      await Promise.all([...otherEntries, ...audioFinal].map((a) => this._loadOne(a)));
+      const tier0Entries = [];
+      const deferredImgFiles = [];
+      otherEntries.forEach((a) => {
+        const file = this.normalizeKey(a.filename || a.path || a.file || "");
+        if (!file || !/\.(png|jpg|jpeg|webp)$/i.test(file)) return;
+        if (HTML_PRELOADED_ASSETS.has(file)) {
+          this.status.set(file, "done");
+          return;
+        }
+        if (TIER0_ASSET_SET.has(file)) {
+          tier0Entries.push(a);
+        } else {
+          deferredImgFiles.push(file);
+        }
+      });
+      const deferredAudioFiles = audioFinal
+        .map((a) => this.normalizeKey(a.filename || a.path || a.file || ""))
+        .filter(Boolean);
+      this.deferredFiles = [...deferredImgFiles, ...deferredAudioFiles];
+      // First screen only awaits Tier 0 images; all OGGs and non-Tier-0 images load after loadingStop.
+      await Promise.all(tier0Entries.map((a) => this._loadOne(a)));
       this.ready = true;
       return this.manifest;
     },
-    async _loadOne(entry) {
-      const file = entry.filename;
-      if (!file || /^store\//i.test(file)) return;
-      if (/\.(png|jpg|jpeg|webp)$/i.test(file)) {
-        try {
-          const img = new Image();
-          img.decoding = "async";
-          img.src = "./assets/" + file;
-          await img.decode();
-          this.images.set(file, img);
-          this.images.set(file.split("/").pop(), img);
-        } catch (_) {}
-      } else if (/\.(ogg|wav|mp3)$/i.test(file)) {
-        try {
-          if (!this.audioCtx) this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-          const res = await fetch("./assets/" + file);
-          const buf = await res.arrayBuffer();
-          const decoded = await this.audioCtx.decodeAudioData(buf.slice(0));
-          this.audioBuffers.set(file, decoded);
-          this.audioBuffers.set(file.split("/").pop().replace(/\.(ogg|wav|mp3)$/i, ""), decoded);
-        } catch (_) {}
+    loadFile(file) {
+      const key = this.normalizeKey(file);
+      if (!key || /^store\//i.test(key) || key.indexOf("/store/") >= 0) return Promise.resolve(null);
+      if (HTML_PRELOADED_ASSETS.has(key)) {
+        this.status.set(key, "done");
+        return Promise.resolve(null);
       }
+      if (this.status.get(key) === "done") {
+        return Promise.resolve(this.images.get(key) || this.audioBuffers.get(key) || null);
+      }
+      if (this.inFlight.has(key)) {
+        return this.inFlight.get(key);
+      }
+      this.status.set(key, "loading");
+      const p = (async () => {
+        if (/\.(png|jpg|jpeg|webp)$/i.test(key)) {
+          try {
+            const img = new Image();
+            img.decoding = "async";
+            img.src = "./assets/" + key;
+            await img.decode();
+            this.images.set(key, img);
+            this.images.set(key.split("/").pop(), img);
+            this.status.set(key, "done");
+            if (!TIER0_ASSET_SET.has(key) || coverWarmupDone) {
+              onDeferredAssetLoaded(key, "image");
+            }
+            return img;
+          } catch (_) {
+            this.status.set(key, "failed");
+            return null;
+          }
+        } else if (/\.(ogg|wav|mp3)$/i.test(key)) {
+          try {
+            if (!this.audioCtx) {
+              const sharedCtx = (typeof AudioDirector !== "undefined" && AudioDirector && AudioDirector.ensure)
+                ? AudioDirector.ensure()
+                : null;
+              if (sharedCtx) this.audioCtx = sharedCtx;
+            }
+            if (!this.audioCtx) {
+              this.status.set(key, "failed");
+              return null;
+            }
+            const res = await fetch("./assets/" + key);
+            if (!res.ok) {
+              this.status.set(key, "failed");
+              return null;
+            }
+            const buf = await res.arrayBuffer();
+            const decoded = await this.audioCtx.decodeAudioData(buf.slice(0));
+            this.audioBuffers.set(key, decoded);
+            this.audioBuffers.set(key.split("/").pop().replace(/\.(ogg|wav|mp3)$/i, ""), decoded);
+            this.status.set(key, "done");
+            onDeferredAssetLoaded(key, "audio");
+            return decoded;
+          } catch (_) {
+            this.status.set(key, "failed");
+            return null;
+          }
+        }
+        this.status.set(key, "done");
+        return null;
+      })().finally(() => {
+        this.inFlight.delete(key);
+      });
+      this.inFlight.set(key, p);
+      return p;
+    },
+    async _loadOne(entry) {
+      const file = entry && (entry.filename || entry.path || entry.file);
+      return this.loadFile(file);
     },
     getImage(...candidates) {
       for (const c of candidates) {
@@ -403,18 +735,74 @@ import {
       }
       return null;
     },
-    async loadListed(file) {
-      if (!file || this.images.has(file)) return this.images.get(file) || null;
-      try {
-        const img = new Image();
-        img.decoding = "async";
-        img.src = "./assets/" + file;
-        await img.decode();
-        this.images.set(file, img);
-        this.images.set(file.split("/").pop(), img);
-        return img;
-      } catch (_) {
-        return null;
+    loadListed(file) {
+      return this.loadFile(file);
+    },
+    prioritize(files) {
+      if (!Array.isArray(files) || !files.length) return;
+      const toFront = [];
+      for (const raw of files) {
+        const key = this.normalizeKey(raw);
+        if (!key || HTML_PRELOADED_ASSETS.has(key)) continue;
+        const st = this.status.get(key);
+        if (st === "done" || st === "failed" || st === "loading") continue;
+        if (this.bgQueuedSet.has(key)) {
+          const idx = this.bgQueue.indexOf(key);
+          if (idx >= 0) this.bgQueue.splice(idx, 1);
+          this.bgQueuedSet.delete(key);
+        }
+        if (toFront.indexOf(key) < 0) toFront.push(key);
+      }
+      if (!toFront.length) return;
+      for (let i = toFront.length - 1; i >= 0; i--) {
+        const key = toFront[i];
+        this.bgQueue.unshift(key);
+        this.bgQueuedSet.add(key);
+      }
+      this._drainNow();
+    },
+    startBackgroundPreload(initialFiles) {
+      if (this.bgStarted) return;
+      this.bgStarted = true;
+      const initSet = new Set((initialFiles || []).map((f) => this.normalizeKey(f)));
+      const sorted = this.deferredFiles.slice().sort((a, b) => {
+        const pa = classifyDeferredPriority(a, initSet);
+        const pb = classifyDeferredPriority(b, initSet);
+        if (pa !== pb) return pa - pb;
+        return 0;
+      });
+      for (const key of sorted) {
+        const st = this.status.get(key);
+        if (st === "done" || st === "failed" || st === "loading" || this.bgQueuedSet.has(key)) continue;
+        this.bgQueue.push(key);
+        this.bgQueuedSet.add(key);
+      }
+      this._scheduleDrain();
+    },
+    _scheduleDrain() {
+      if (this.bgScheduled || !this.bgQueue.length) return;
+      this.bgScheduled = true;
+      const run = () => {
+        this.bgScheduled = false;
+        this._drainNow();
+      };
+      if (typeof requestIdleCallback === "function") {
+        requestIdleCallback(run, { timeout: 250 });
+      } else {
+        setTimeout(run, 50);
+      }
+    },
+    _drainNow() {
+      while (this.bgActive < this.bgConcurrency && this.bgQueue.length) {
+        const key = this.bgQueue.shift();
+        this.bgQueuedSet.delete(key);
+        const st = this.status.get(key);
+        if (st === "done" || st === "failed" || st === "loading") continue;
+        this.bgActive += 1;
+        this.loadFile(key).finally(() => {
+          this.bgActive -= 1;
+          if (this.bgQueue.length) this._scheduleDrain();
+        });
       }
     },
   };
@@ -528,7 +916,7 @@ import {
       const list = await res.json();
       if (!Array.isArray(list)) return;
       list.forEach((p) => m7Have.add(String(p).replace(/^assets\//, "")));
-      await Promise.all([...m7Have].filter(p => /\.(png|webp)$/i.test(p)).map((p) => AssetLoader.loadListed(p)));
+      await Promise.all([...m7Have].filter(p => /\.(png|webp)$/i.test(p) && TIER0_ASSET_SET.has(p)).map((p) => AssetLoader.loadListed(p)));
     } catch (_) {}
   }
   function m7Image(...rels) {
@@ -565,6 +953,12 @@ import {
   let hiddenPreviewUnlocked = false; // player toggle: preview 秘星 before world clear
   let contextActions = { wait: false, mirror: false, keys: [] };
   let queuedPoem = null;
+  // I25-01 (S-I23-01): board press on a sticky north_01 whisper defers the queued
+  // realm poem until pointerup, so a swipe/drag that moves never flashes the poem.
+  let pendingPoemChain = false;
+  // I25-01: a cancelled deferred chain keeps queuedPoem; the whisper is already hidden,
+  // so the next primary board gesture may still pick the chain up (same deferral rules).
+  let poemChainCancelled = false;
   let swipeCoachDismissed = false;
   let stepCount = 0;
   let moveBuffer = null;
@@ -572,6 +966,10 @@ import {
   let moveLockArmed = false;
   const appliedMoves = [];
   let pullCoachShown = false;
+  // I39-03: north_01 0-step touch taps (<28px) -> one swipe guidance per attempt.
+  let tapHintTaps = 0;
+  let tapHintShown = false;
+  let tapHintMoved = false;
   let hintActive = false;
   let splashDismissed = false;
   let coverWarmupDone = false;
@@ -580,6 +978,9 @@ import {
   let inputHistory = [];
   let hintsUsedThisAttempt = 0;
   let hintMaxRevealed = 0; // 0..3
+  // I29-02: gentle anti-frustration nudge on #btnHint (at most once per attempt).
+  const hintNudge = { undoStreak: 0, triggered: false, opened: false, timer: 0 };
+  const HINT_NUDGE_FLASH_MS = 2400;
   let hintTier3Reveal = 0;
   let suppressProgressSave = false;
   let customLevelPlaying = false;
@@ -591,8 +992,8 @@ import {
   let editorCurrentDir = "E";
   let shortcodeMode = "export"; // export | import
   let dailyPlayingDate = null; // YYYY-MM-DD when playing today's (or selected) daily
-  let dailyCalYear = new Date().getFullYear();
-  let dailyCalMonth = new Date().getMonth() + 1;
+  let dailyCalYear = DailyChallenge.utcYearMonth().year;
+  let dailyCalMonth = DailyChallenge.utcYearMonth().month;
   let shareCardPayload = null;
 
   const replayHost = {
@@ -664,6 +1065,13 @@ import {
   let bubblePaused = false;
   let bubbleRemainMs = 0;
   let bubbleShownAt = 0;
+  // I23-02: entry teaching whisper on the first five campaign levels stays until the
+  // player acts (valid move / lamp pass / board pointerdown) instead of BUBBLE_MS.
+  let bubbleSticky = false;
+  const STICKY_WHISPER_LEVELS = new Set(["north_01", "north_02", "north_03", "north_04", "north_05"]);
+  function isStickyWhisper(levelId, kind) {
+    return kind === "whisper" && !customLevelPlaying && STICKY_WHISPER_LEVELS.has(levelId);
+  }
   const resetHold = { active: false, started: 0, raf: 0, source: null };
   let undoHoldTimer = null;
   let exitConfirmKind = null; // "leave-play" | "exit-app" | null
@@ -785,6 +1193,7 @@ import {
       progress: loadProgress(),
       diagStats: loadDiagStats(),
       levelIds: ids,
+      locale: I18n.getLocale(),
     });
   }
   function refreshAnonDiagPreview() {
@@ -947,6 +1356,7 @@ import {
     const total = LEVEL_IDS.length;
     if (n <= 0) btn.textContent = I18n.t("ui.splash.play");
     else btn.textContent = I18n.t("ui.splash.continuePlay", { n, total });
+    refreshDailyEntryState();
   }
 
   function hideSplash() {
@@ -966,10 +1376,68 @@ import {
     const btn = $("#btnSplashPlay");
     if (!btn || btn.dataset.coverBound === "1") return;
     btn.dataset.coverBound = "1";
-    btn.onclick = () => { queueCoverPlay(); };
+    btn.onclick = () => { startFromCover(); };
+  }
+
+  let coverStartInFlight = false;
+  let coverStartDone = false;
+
+  function startFromCover() {
+    // GameDistribution pre-roll: requested once, synchronously within this click/key press;
+    // the cover proceeds after the ad settles (or immediately when unavailable).
+    if (PortalSDK.getPlatform() === "gamedistribution" && typeof PortalSDK.requestPreroll === "function") {
+      // In-flight guard + idempotency: ignore repeat clicks / Enter while waiting or after leaving the cover.
+      if (coverStartInFlight || coverStartDone || splashDismissed || !splashVisuallyUp()) return;
+      coverStartInFlight = true;
+      const btn = $("#btnSplashPlay");
+      if (btn) {
+        btn.disabled = true;
+        btn.setAttribute("aria-busy", "true");
+        btn.setAttribute("aria-disabled", "true");
+      }
+      Promise.resolve(PortalSDK.requestPreroll()).catch(() => {}).then(() => {
+        // If the cover was left meanwhile (e.g. another entry started play), never re-enter a level.
+        if (coverStartDone || splashDismissed || !splashVisuallyUp()) return;
+        coverStartDone = true;
+        queueCoverPlay();
+      }).finally(() => {
+        coverStartInFlight = false;
+        if (btn) {
+          btn.disabled = false;
+          btn.removeAttribute("aria-disabled");
+          if (!coverPlayQueued) btn.removeAttribute("aria-busy");
+        }
+      });
+      return;
+    }
+    queueCoverPlay();
   }
 
   function queueCoverPlay() {
+    // I37-01: CrazyGames new player -> 1 click straight into north_01; mark prologue as seen (same as Skip).
+    if (
+      typeof PortalSDK.getPlatform === "function" &&
+      PortalSDK.getPlatform() === "crazygames" &&
+      !narrativeFlags.prologueSeen &&
+      clearedCount() === 0
+    ) {
+      narrativeFlags.prologueSeen = true;
+      persistNarrativeFlags();
+      queueCoverPlayAfterPrologue();
+      return;
+    }
+    // I39-01: GamePix new player -> same 1-click entry as I37-01.
+    if (
+      typeof PortalSDK.getPlatform === "function" &&
+      PortalSDK.getPlatform() === "gamepix" &&
+      !narrativeFlags.prologueSeen &&
+      clearedCount() === 0
+    ) {
+      narrativeFlags.prologueSeen = true;
+      persistNarrativeFlags();
+      queueCoverPlayAfterPrologue();
+      return;
+    }
     if (!narrativeFlags.prologueSeen && !skipPrologueRequested()) {
       maybeOfferPrologue(() => { queueCoverPlayAfterPrologue(); });
       return;
@@ -987,9 +1455,37 @@ import {
     beginCoverPlay();
   }
 
+  // I37-02a: nesting depth of daily-panel / editor open-close switches; intermediate syncs are suppressed.
+  let portalOverlaySwitchDepth = 0;
+
+  function withPortalOverlaySwitch(fn) {
+    portalOverlaySwitchDepth += 1;
+    try {
+      fn();
+    } finally {
+      portalOverlaySwitchDepth -= 1;
+    }
+    if (portalOverlaySwitchDepth === 0) syncPortalGameplay();
+  }
+
   function syncPortalGameplay() {
     if (!PortalSDK.isPortal()) return;
-    if (document.hidden) {
+    if (typeof portalOverlaySwitchDepth !== "undefined" && portalOverlaySwitchDepth > 0) return;
+    // I37-02b: CrazyGames handles focus loss itself; blur alone must not stop gameplay.
+    if (
+      windowBlurPaused && !document.hidden &&
+      typeof PortalSDK.getPlatform === "function" &&
+      PortalSDK.getPlatform() === "crazygames"
+    ) {
+      const snapCg = navSnapshot();
+      const activeCg = !!(snapCg.inPlay && !snapCg.splashVisible && !snapCg.starChart && !snapCg.winOverlay && !isBlockingOverlayOpen());
+      if (activeCg) PortalSDK.gameplayStart();
+      else PortalSDK.gameplayStop();
+      return;
+    }
+    // S-I26-01: never report gameplayStart while the window is blurred (windowBlurPaused is a
+    // hoisted `let` declared below; this function only runs after init).
+    if (document.hidden || windowBlurPaused) {
       PortalSDK.gameplayStop();
       return;
     }
@@ -1014,12 +1510,34 @@ import {
     return Narrative.sectorIdFromLevel(fromId) !== Narrative.sectorIdFromLevel(toId);
   }
 
-  async function returnToStarChart() {
-    const returning = splashDismissed && !splashVisuallyUp() && !!currentId;
-    if (returning && portalMayShowAds()) {
-      await PortalSDK.requestCommercialBreak();
+  // F-I24-01: while a portal ad / platform pause is in flight the win-card actions and
+  // board input are locked, so a repeated Next / Enter / Space cannot skip ahead of the ad.
+  // Window lost focus (window "blur"): gameplay is paused until focus returns (Y8 requirement, all portals).
+  let windowBlurPaused = false;
+  function portalAdBlocking() {
+    if (windowBlurPaused) return true;
+    try {
+      return typeof PortalSDK.isAdInFlight === "function" && !!PortalSDK.isAdInFlight();
+    } catch (_) {
+      return false;
     }
-    openStarChart();
+  }
+
+  let starChartReturnInFlight = false;
+  async function returnToStarChart() {
+    // F-I24-01: ignore re-entry while a previous return (or its ad) is still pending.
+    if (starChartReturnInFlight || portalAdBlocking()) return;
+    starChartReturnInFlight = true;
+    try {
+      const returning = splashDismissed && !splashVisuallyUp() && !!currentId;
+      if (returning && portalMayShowAds()) {
+        const res = await PortalSDK.requestCommercialBreak();
+        if (res && res.reason === "busy") return;
+      }
+      openStarChart();
+    } finally {
+      starChartReturnInFlight = false;
+    }
   }
 
   function releaseStuckAdLayer() {
@@ -1226,7 +1744,12 @@ import {
     const next = $("#btnPrologueNext");
     if (title) title.textContent = page.title;
     if (body) body.textContent = page.body;
-    if (art) art.src = "./assets/" + page.art;
+    if (art) {
+      if (page.art && !TIER0_ASSET_SET.has(page.art) && !HTML_PRELOADED_ASSETS.has(page.art)) {
+        AssetLoader.prioritize([page.art]);
+      }
+      art.src = "./assets/" + page.art;
+    }
     if (dots) {
       dots.innerHTML = pages.map((_, i) =>
         "<span" + (i === prologuePage ? ' class="on"' : "") + "></span>"
@@ -1332,7 +1855,12 @@ import {
     if (title) title.textContent = meta.title;
     if (sub) sub.textContent = meta.subtitle;
     if (line) line.textContent = meta.line;
-    if (art) art.src = "./assets/" + meta.art;
+    if (art) {
+      if (meta.art && !TIER0_ASSET_SET.has(meta.art) && !HTML_PRELOADED_ASSETS.has(meta.art)) {
+        AssetLoader.prioritize([meta.art]);
+      }
+      art.src = "./assets/" + meta.art;
+    }
     if (!svg) return;
     const ids = DOMAIN_MAP[domainId] || [];
     const pts = ceremonyLayoutPoints(Math.max(ids.length, 3));
@@ -1491,7 +2019,7 @@ import {
     wakeBoard("ui");
     if (pendingPostClearFlow) {
       pendingPostClearFlow = false;
-      setTimeout(() => showWin(), 60);
+      scheduleShowWin(60);
     }
   }
 
@@ -1607,7 +2135,7 @@ import {
       return;
     }
     pendingPostClearFlow = false;
-    setTimeout(() => showWin(), 60);
+    scheduleShowWin(60);
   }
 
   function maybeTriggerNarrativeAfterClear(levelId) {
@@ -2105,7 +2633,8 @@ import {
     el.textContent = msg;
     el.classList.toggle("motion-instant", !!still());
     el.classList.remove("ok", "deadlock", "above-dock");
-    if (opts && opts.aboveDock) el.classList.add("above-dock");
+    // I39-02: also lift every banner above the bottom action dock while the dock is actually visible.
+    if ((opts && opts.aboveDock) || overlayBoxShown(document.querySelector(".hud-bottom"))) el.classList.add("above-dock");
     if (kind === "ok") el.classList.add("ok");
     if (kind === "deadlock") el.classList.add("deadlock");
     el.classList.add("show");
@@ -2322,6 +2851,56 @@ import {
     el.textContent = kept.join(" · ");
   }
 
+  // I29-02 -----------------------------------------------------------------
+  function hintNudgeTwoStarLimit() {
+    const m = currentMinSteps();
+    if (!(m > 0)) return 0;
+    return Math.max(m + 3, Math.ceil(m * 1.5));
+  }
+
+  function clearHintNudgeVisual() {
+    if (hintNudge.timer) { clearTimeout(hintNudge.timer); hintNudge.timer = 0; }
+    const btn = $("#btnHint");
+    if (btn) btn.classList.remove("hint-nudge", "hint-nudge-flash");
+  }
+
+  /** Full reset: used by resetHintAttempt() (level load) and doReset(). */
+  function resetHintNudge() {
+    clearHintNudgeVisual();
+    hintNudge.undoStreak = 0;
+    hintNudge.triggered = false;
+    hintNudge.opened = false;
+  }
+
+  /** The hint drawer was opened this attempt: extinguish and never nudge again this attempt. */
+  function noteHintDrawerOpenedForNudge() {
+    hintNudge.opened = true;
+    clearHintNudgeVisual();
+  }
+
+  function maybeHintNudge() {
+    if (hintNudge.triggered || hintNudge.opened || hintMaxRevealed >= 1) return;
+    if (!state || state.won) return;
+    if (replayCtrl && replayCtrl.active) return;
+    const limit = hintNudgeTwoStarLimit();
+    const overSteps = limit > 0 && stepCount > limit;
+    const undoStreak = hintNudge.undoStreak >= 3;
+    if (!overSteps && !undoStreak) return;
+    hintNudge.triggered = true;
+    const btn = $("#btnHint");
+    if (!btn) return;
+    btn.classList.add("hint-nudge");
+    if (still()) return; // static soft emphasis only
+    btn.classList.remove("hint-nudge-flash");
+    void btn.offsetWidth;
+    btn.classList.add("hint-nudge-flash");
+    hintNudge.timer = setTimeout(() => {
+      hintNudge.timer = 0;
+      btn.classList.remove("hint-nudge-flash");
+    }, HINT_NUDGE_FLASH_MS);
+  }
+  // ------------------------------------------------------------------------
+
   function setUndoHighlight(on) {
     const btn = $("#btnUndo");
     if (btn) btn.classList.toggle("pulse-needed", !!on && !still());
@@ -2341,7 +2920,43 @@ import {
     }
   }
 
+  const winStarRevealTimers = [];
+  let winStarRevealGen = 0;
+
+  function cancelWinStarReveal() {
+    winStarRevealGen += 1;
+    while (winStarRevealTimers.length) {
+      clearTimeout(winStarRevealTimers.pop());
+    }
+    if (AudioFX && typeof AudioFX.cancelStarChimes === "function") {
+      AudioFX.cancelStarChimes();
+    }
+  }
+
+  // F-I40-02: pending delayed showWin() timers (celebration pacing / post-ceremony).
+  let winTimerId = null;
+  let winTimerLevelId = null;
+  function cancelPendingWin() {
+    if (winTimerId !== null) clearTimeout(winTimerId);
+    winTimerId = null;
+    winTimerLevelId = null;
+  }
+  function scheduleShowWin(delay) {
+    cancelPendingWin();
+    const scheduledId = currentId;
+    winTimerLevelId = scheduledId;
+    winTimerId = setTimeout(() => {
+      winTimerId = null;
+      winTimerLevelId = null;
+      if (!state || !state.won) return;
+      if (currentId !== scheduledId) return;
+      showWin();
+    }, delay);
+  }
+
   function hideWin() {
+    cancelPendingWin();
+    cancelWinStarReveal();
     const el = $("#winOverlay");
     if (el) dismissOverlay(el, "hidden");
     syncPortalGameplay();
@@ -2365,10 +2980,19 @@ import {
       : (patch && patch.stars) || StarRating.computeStars(stepCount, currentMinSteps());
     const hinted = !!(patch && patch.clearMode === "hinted");
     if (starsEl) {
-      starsEl.textContent = StarRating.starsGlyph(n, hinted ? "✧" : "★");
+      const glyph = StarRating.starsGlyph(n, hinted ? "✧" : "★");
+      starsEl.textContent = "";
+      for (let i = 0; i < glyph.length; i++) {
+        const sp = document.createElement("span");
+        sp.className = "win-star";
+        sp.dataset.starIndex = String(i);
+        sp.textContent = glyph[i];
+        starsEl.appendChild(sp);
+      }
       starsEl.classList.toggle("is-soft", hinted);
       starsEl.classList.toggle("is-gold", !hinted);
       starsEl.dataset.clearMode = hinted ? "hinted" : "solo";
+      starsEl.dataset.earnedStars = String(Math.max(0, Math.min(3, n | 0)));
       starsEl.style.animation = "none";
       void starsEl.offsetWidth;
       starsEl.style.animation = "";
@@ -2382,6 +3006,48 @@ import {
     }
   }
 
+  function startWinStarReveal(patch) {
+    cancelWinStarReveal();
+    const starsEl = $("#winStars");
+    const winEl = $("#winOverlay");
+    if (!starsEl || !winEl) return;
+    const n = patch && patch.lastClearStars != null
+      ? patch.lastClearStars
+      : (patch && patch.stars) || StarRating.computeStars(stepCount, currentMinSteps());
+    const hinted = !!(patch && patch.clearMode === "hinted");
+    const earned = Math.max(0, Math.min(3, n | 0));
+    if (hinted || earned <= 0) return;
+
+    const gen = winStarRevealGen;
+    const reduced = still();
+    const spans = starsEl.querySelectorAll(".win-star");
+    if (!reduced) {
+      for (let i = 0; i < earned && i < spans.length; i++) {
+        spans[i].classList.remove("is-revealed", "is-popping", "is-third-glow");
+        spans[i].classList.add("is-pending");
+      }
+    }
+
+    for (let i = 0; i < earned; i++) {
+      const delay = i * 140;
+      const tid = setTimeout(() => {
+        const idx = winStarRevealTimers.indexOf(tid);
+        if (idx >= 0) winStarRevealTimers.splice(idx, 1);
+        if (gen !== winStarRevealGen) return;
+        const overlay = $("#winOverlay");
+        if (!overlay || overlay.hidden || !overlayLogicallyOpen(overlay, { mode: "hidden" })) return;
+        if (!still() && spans[i]) {
+          spans[i].classList.remove("is-pending");
+          void spans[i].offsetWidth;
+          spans[i].classList.add("is-revealed", "is-popping");
+          if (earned === 3 && i === 2) spans[i].classList.add("is-third-glow");
+        }
+        AudioFX.playStarChime(i);
+      }, delay);
+      winStarRevealTimers.push(tid);
+    }
+  }
+
   function paintClearInsight() {
     const title = $("#winOverlayTitle");
     if (!title) return;
@@ -2389,19 +3055,146 @@ import {
     title.textContent = currentId && I18n.has(key) ? I18n.t(key) : I18n.t("ui.win.aligned");
   }
 
+  // I31-01: a daily star-chart clear sends the win-card primary button back to the daily panel.
+  // Set on every showWin so a later campaign clear restores "Next puzzle"; data-i18n is kept in
+  // sync so a language switch (I18n.applyDom) repaints the right label.
+  function syncWinNextButtonLabel() {
+    const btn = $("#btnNextLevel");
+    if (!btn) return;
+    const key = dailyPlayingDate ? "ui.win.dailyBack" : "ui.win.next";
+    btn.setAttribute("data-i18n", key);
+    btn.hidden = false;
+    btn.textContent = I18n.t(key);
+  }
+
+  // I37-02d: set at clear time; consumed by the next showWin().
+  let pendingCgHappyMoment = false;
+
+  // I42-02: win-card sector progress line + "today's star chart" return hook.
+  // Both elements are created in JS (index.html is unchanged) and refreshed on every showWin().
+  const I42_SECTOR_ORDER = ["north", "east", "south", "west", "seam", "hidden"];
+  const I42_SECTOR_NAME_KEYS = {
+    north: "ui.win.sectorNorth", east: "ui.win.sectorEast", south: "ui.win.sectorSouth",
+    west: "ui.win.sectorWest", seam: "ui.win.sectorSeam", hidden: "ui.win.sectorHidden",
+  };
+  const I42_WIN_DAILY_MIN_CLEARS = 3;
+
+  function i42SectorGroupIds(sector) {
+    const g = CAMPAIGN_GROUPS.find((x) => x.id === sector);
+    return g ? g.ids : [];
+  }
+
+  function i42TodayDailyCleared() {
+    try {
+      return DailyChallenge.isCleared(DailyChallenge.loadStore(), DailyChallenge.utcDateKey());
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function syncWinSectorProgress() {
+    const meta = $("#winStarMeta");
+    if (!meta || !meta.parentNode) return;
+    let el = $("#winSectorProgress");
+    if (!el) {
+      el = document.createElement("p");
+      el.id = "winSectorProgress";
+      el.className = "win-star-meta win-sector-progress";
+      meta.parentNode.insertBefore(el, meta.nextSibling);
+    }
+    const sector = currentId && !customLevelPlaying && LEVEL_IDS.indexOf(currentId) >= 0
+      ? Narrative.sectorIdFromLevel(currentId) : null;
+    const ids = sector ? i42SectorGroupIds(sector) : [];
+    if (dailyPlayingDate || !sector || !ids.length) {
+      el.hidden = true;
+      el.textContent = "";
+      return;
+    }
+    const prog = loadProgress();
+    const cleared = (list) => list.reduce((n, id) => n + (prog[id] && prog[id].cleared ? 1 : 0), 0);
+    const done = cleared(ids);
+    const total = ids.length;
+    const name = I18n.t(I42_SECTOR_NAME_KEYS[sector] || "ui.win.sectorNorth");
+    let text;
+    if (done < total) {
+      text = I18n.t("ui.win.sectorProgress", { sector: name, done, total, remaining: total - done });
+    } else {
+      // Sector complete: point at the next sector in campaign order that still has uncleared puzzles.
+      let next = null;
+      const start = I42_SECTOR_ORDER.indexOf(sector) + 1;
+      for (let i = start; i < I42_SECTOR_ORDER.length; i++) {
+        const cand = I42_SECTOR_ORDER[i];
+        const cids = i42SectorGroupIds(cand);
+        if (!cids.length) continue;
+        if (cand === "hidden" && !hiddenAccessOpen()) continue;
+        if (cleared(cids) < cids.length) { next = cand; break; }
+      }
+      text = next
+        ? I18n.t("ui.win.sectorDoneNext", { sector: name, total, next: I18n.t(I42_SECTOR_NAME_KEYS[next]) })
+        : I18n.t("ui.win.sectorDone", { sector: name, total });
+    }
+    el.textContent = text;
+    el.hidden = false;
+  }
+
+  function onWinDailyClick() {
+    hideWin();
+    openDailyOverlay();
+  }
+
+  function syncWinDailyButton() {
+    const actions = document.querySelector(".win-actions");
+    if (!actions) return;
+    let btn = $("#btnWinDaily");
+    if (!btn) {
+      btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "btnWinDaily";
+      btn.className = "touch-target wood-ribbon win-daily-hook";
+      btn.hidden = true;
+      // Bound exactly once, at creation.
+      btn.addEventListener("click", onWinDailyClick);
+      actions.appendChild(btn);
+    } else if (btn.parentNode !== actions || actions.lastElementChild !== btn) {
+      actions.appendChild(btn);
+    }
+    const show = !dailyPlayingDate && !IS_CURATED_DEMO && !customLevelPlaying &&
+      clearedCount(LEVEL_IDS) >= I42_WIN_DAILY_MIN_CLEARS && !i42TodayDailyCleared();
+    if (show) {
+      const key = portalMayShowAds() ? "ui.win.dailyHook" : "ui.win.dailyHookPlain";
+      btn.setAttribute("data-i18n", key);
+      btn.textContent = I18n.t(key);
+    }
+    btn.hidden = !show;
+  }
+
   function showWin() {
     const el = $("#winOverlay");
     if (!el) return;
+    // F-I40-02: never pop the win overlay on a board that is no longer won,
+    // or on a different level than the one the delayed popup was scheduled for.
+    if (!state || !state.won) return;
+    if (winTimerLevelId !== null && winTimerLevelId !== currentId) return;
     paintClearInsight();
     const wasHidden = el.hidden;
     const already = overlayLogicallyOpen(el, { mode: "hidden" });
     presentOverlay(el, "hidden");
     if (!already) activateDialogFocus(el);
-    paintWinStars(lastClearPatch || loadProgress()[currentId]);
+    const winPatch = lastClearPatch || loadProgress()[currentId];
+    paintWinStars(winPatch);
+    if (!already) startWinStarReveal(winPatch);
+    syncWinNextButtonLabel();
+    // F-I42-01: dismiss the transient clear toast so it cannot linger over the win card.
+    if (typeof clearBanner === "function") clearBanner();
+    syncWinNextButtonLabel();
+    if (typeof syncWinSectorProgress === "function") syncWinSectorProgress();
+    if (typeof syncWinDailyButton === "function") syncWinDailyButton();
     if (wasHidden && PortalSDK.isPortal()) {
       PortalSDK.recordLevelClear();
       PortalSDK.gameplayStop();
-      PortalSDK.happyTime();
+      const cgOnly = typeof PortalSDK.getPlatform === "function" && PortalSDK.getPlatform() === "crazygames";
+      if (!cgOnly || pendingCgHappyMoment) PortalSDK.happyTime();
+      pendingCgHappyMoment = false;
     }
   }
 
@@ -2501,11 +3294,18 @@ import {
     const btn3 = document.querySelector('.hint-tier-btn[data-reveal="3"]');
     if (btn2) btn2.disabled = hintMaxRevealed < 1;
     if (btn3) {
-      btn3.disabled = hintMaxRevealed < 2;
+      // I42-01: on ad portals the rewarded Tier 3 hint is reachable directly (no Tier 1/2 prerequisite).
+      // Non-ad portals (itch / self / web demo) keep the 3-tier progressive lock.
+      btn3.disabled = portalMayShowAds() ? false : hintMaxRevealed < 2;
       const lbl3 = btn3.querySelector(".hint-tier-label");
       if (lbl3) {
         const useRewardLabel = portalMayShowAds() && hintMaxRevealed < 3;
         lbl3.textContent = I18n.t(useRewardLabel ? "ui.hint.tier3Rewarded" : "ui.hint.tier3");
+        // I35-01: with a hint token available the locked tier-3 button offers to spend one.
+        if (useRewardLabel) {
+          const tokenBal = DailyChallenge.hintTokenState(DailyChallenge.loadStore()).balance;
+          if (tokenBal >= 1) lbl3.textContent = I18n.t("ui.hint.tier3Token", { n: tokenBal });
+        }
       }
     }
     const next = $("#btnHintNextStep");
@@ -2531,6 +3331,7 @@ import {
     cancelMoveLock();
     const el = $("#hintDrawer");
     if (!el) return;
+    noteHintDrawerOpenedForNudge(); // I29-02
     const wasOpen = overlayLogicallyOpen(el, { mode: "hidden" });
     const whisperEl = $("#hintLevelWhisper");
     const copy = Narrative.levelCopy(currentId);
@@ -2546,7 +3347,10 @@ import {
     showLevelWhisper(currentId);
     drawerMotion.open(el, { mode: "hidden" });
     document.body.classList.add("hint-open");
-    if (!wasOpen) bumpDiag("hintOpens", 1);
+    if (!wasOpen) {
+      bumpDiag("hintOpens", 1);
+      AudioFX.play("sfx_ui_tap", "ok", { gain: 0.35 });
+    }
     hintActive = true;
     historyBridge.pushLayer("hintDrawer");
     activateDialogFocus(el);
@@ -2571,12 +3375,16 @@ import {
     hintMaxRevealed = 0;
     hintTier3Reveal = 0;
     pullCoachShown = false;
+    tapHintTaps = 0; tapHintShown = false; tapHintMoved = false; // I39-03
+    resetHintNudge(); // I29-02
     closeHintDrawer();
   }
 
   async function loadLevelFromObject(meta, { id, custom } = {}) {
+    cancelPendingWin(); // F-I40-02
     cancelMoveLock();
     pullCoachShown = false;
+    tapHintTaps = 0; tapHintShown = false; tapHintMoved = false; // I39-03
     enterChromeReady = false;
     enterNarrativeGen += 1;
     clearBanner();
@@ -2603,6 +3411,7 @@ import {
       world = "clockwork_north";
       levelMeta = CausalPreview.levelMetaFromJson(null);
     }
+    prioritizeLevelAssets(world, parsed);
     const ok = Module.loadLevel(levelJson);
     if (!ok) throw new Error("loadLevel failed: " + (id || "custom"));
     currentId = id || (parsed && parsed.level_id) || "custom";
@@ -2632,6 +3441,7 @@ import {
   }
 
   async function loadLevel(id) {
+    cancelPendingWin(); // F-I40-02
     cancelPendingStarClick();
     enterChromeReady = false;
     enterNarrativeGen += 1;
@@ -2651,14 +3461,16 @@ import {
     resetHintAttempt();
     const res = await fetch("./levels/" + id + ".json");
     levelJson = await res.text();
+    let parsedMeta = null;
     try {
-      const meta = JSON.parse(levelJson);
-      world = meta.world_or_fusion || "clockwork_north";
-      levelMeta = CausalPreview.levelMetaFromJson(meta);
+      parsedMeta = JSON.parse(levelJson);
+      world = parsedMeta.world_or_fusion || "clockwork_north";
+      levelMeta = CausalPreview.levelMetaFromJson(parsedMeta);
     } catch (_) {
       world = "clockwork_north";
       levelMeta = CausalPreview.levelMetaFromJson(null);
     }
+    prioritizeLevelAssets(world, parsedMeta);
     const ok = Module.loadLevel(levelJson);
     if (!ok) throw new Error("loadLevel failed: " + id);
     currentId = id;
@@ -2834,6 +3646,7 @@ import {
   }
 
   function requestMove(token) {
+    if (portalAdBlocking()) return { rejected: true, reason: "portal_ad" };
     if (!isDirToken(token)) return apply(token);
     if (replayCtrl.active) return { rejected: true, reason: "replay" };
     if (isBlockingOverlayOpen()) {
@@ -2851,6 +3664,8 @@ import {
     const silent = !!(opts && opts.silent);
     const undoAnim = !!(opts && opts.undoAnim);
     const fromBuffer = !!(opts && opts.fromBuffer);
+    // F-I24-01: no board moves while a portal ad / platform pause is in flight (silent test hooks excepted).
+    if (!silent && portalAdBlocking()) return { rejected: true, reason: "portal_ad" };
     if (!fromBuffer) cancelMoveLock();
     if (replayCtrl.active) return { rejected: true, reason: "replay" };
     if (!Module || typeof Module.applyToken !== "function") {
@@ -2885,6 +3700,7 @@ import {
       draw();
       return res;
     }
+    rejectFlash = null;
     prevState = before;
     state = JSON.parse(Module.getState());
     const pushing = !undoAnim && state.entities.some(e => e.kind === Kind.Box && before.entities.some(p => p.id === e.id && (p.x !== e.x || p.y !== e.y)));
@@ -2901,13 +3717,24 @@ import {
         if (!before.entities.some(e => e.id === entity.id && e.x === entity.x && e.y === entity.y)) juice.add("goal", entity, entity, now, 390);
       }
       if (state.won && hero) juice.add("win", hero, hero, now, WIN_BLOOM_MS);
+      const emitGoalOff = !undoAnim && !state.won && !state.failed && !res.failed;
+      if (emitGoalOff) {
+        const afterLit = goalLitEntityIds(state);
+        for (const entity of before.entities) {
+          if (entity.kind !== Kind.Box && entity.kind !== Kind.Hero) continue;
+          if (before.tiles[entity.y * before.width + entity.x] !== Tile.Goal) continue;
+          if (!afterLit.has(entity.id)) juice.add("goalOff", entity, entity, now, 220);
+        }
+      }
     }
     if (!undoAnim) {
       appliedMoves.push(token);
       if (appliedMoves.length > 48) appliedMoves.shift();
       spawnDustFromPush(before, state);
       stepCount += 1;
+      tapHintMoved = true; // I39-03: once the player moved, taps no longer coach (even after undo)
       inputHistory.push(token);
+      hintNudge.undoStreak = 0; // I29-02: any accepted move restarts the undo streak
       if (stepCount === 1) fadeMicroHint();
       hideNarrativeBubble();
       syncSwipeCoach();
@@ -2931,6 +3758,8 @@ import {
       deadlockShown = false;
       winBloomUntil = performance.now() + WIN_BLOOM_MS;
       const prevProg = loadProgress()[currentId];
+      // I37-02d: CrazyGames happytime only on highlights (H1 domain first completion / H2 today's daily first clear).
+      let cgHappyMoment = false;
       const clearPatch = StarRating.mergeClearProgress(prevProg, {
         hintsUsed: hintsUsedThisAttempt,
         hash: state.hash,
@@ -2939,18 +3768,36 @@ import {
         minSteps: currentMinSteps(),
       });
       lastClearPatch = clearPatch;
-      if (!suppressProgressSave && !customLevelPlaying && currentId && LEVEL_IDS.indexOf(currentId) >= 0) {
+      // I27 D4: a daily clear never writes campaign progress (or secret-star unlock conditions).
+      if (!suppressProgressSave && !customLevelPlaying && !dailyPlayingDate && currentId && LEVEL_IDS.indexOf(currentId) >= 0) {
         saveProgress(currentId, clearPatch);
+        updateHud(); // I40-02: light #hudStars with the earned stars right at the clear
+        // H1: first clear of this campaign level that completes its star domain.
+        if (!(prevProg && prevProg.cleared)) {
+          const cgDomainIds = Object.keys(DOMAIN_MAP).map((k) => DOMAIN_MAP[k]).find((ids) => ids.indexOf(currentId) >= 0);
+          if (cgDomainIds && domainComplete(loadProgress(), cgDomainIds)) cgHappyMoment = true;
+        }
       }
+      let dailyRecord = null;
       if (!suppressProgressSave && dailyPlayingDate) {
-        DailyChallenge.recordClear(dailyPlayingDate, {
+        // I35-01: only the first clear of today's UTC daily grants a hint token / seal.
+        const dailyTokenToday = DailyChallenge.utcDateKey();
+        const dailyWasCleared = DailyChallenge.isCleared(DailyChallenge.loadStore(), dailyPlayingDate);
+        dailyRecord = DailyChallenge.recordClear(dailyPlayingDate, {
           levelId: currentId,
           steps: stepCount,
           minSteps: currentMinSteps(),
           clearMode: clearPatch.clearMode,
           optimal: currentMinSteps() > 0 ? stepCount <= currentMinSteps() : false,
         });
+        // H2: first clear of today's UTC daily star chart.
+        if (!dailyWasCleared && dailyPlayingDate === dailyTokenToday) cgHappyMoment = true;
+        if (!dailyWasCleared && dailyPlayingDate === dailyTokenToday) {
+          const grant = DailyChallenge.grantDailyHintToken(dailyTokenToday);
+          dailyTokenGrantNotice = grant && grant.notice ? grant.notice : null;
+        }
       }
+      pendingCgHappyMoment = cgHappyMoment;
       const winMode = $("#winClearMode");
       if (winMode) {
         const starTxt = StarRating.starsGlyph(
@@ -2958,7 +3805,17 @@ import {
           clearPatch.clearMode === "hinted" ? "✧" : "★"
         );
         if (dailyPlayingDate) {
-          winMode.textContent = I18n.t("ui.win.dailyLine", { stars: starTxt, date: dailyPlayingDate });
+          // I27 D3: the daily win line shows the first-clear stars/steps of that date.
+          const dEntry = dailyRecord && dailyRecord.entry
+            ? dailyRecord.entry
+            : (DailyChallenge.loadStore().clears[dailyPlayingDate] || null);
+          const fc = DailyChallenge.firstClearOf(dEntry);
+          const fcGlyph = fc
+            ? StarRating.starsGlyph(fc.stars, fc.clearMode === "hinted" ? "✧" : "★")
+            : starTxt;
+          winMode.textContent = fc
+            ? I18n.t("ui.win.dailyLineFirst", { stars: fcGlyph, steps: fc.steps, date: dailyPlayingDate })
+            : I18n.t("ui.win.dailyLine", { stars: starTxt, date: dailyPlayingDate });
         } else if (customLevelPlaying) {
           winMode.textContent = I18n.t("ui.win.customLine", { stars: starTxt });
         } else {
@@ -2979,7 +3836,7 @@ import {
         narrativeQueued = maybeTriggerNarrativeAfterClear(currentId);
       }
       if (!narrativeQueued) {
-        setTimeout(() => showWin(), Math.min(WIN_MS, 180));
+        scheduleShowWin(still() ? 0 : 420); // I40-02: let the landing + star bloom read before the overlay
       }
     } else {
       setUndoHighlight(false);
@@ -2988,8 +3845,24 @@ import {
       if (!silent) {
         const sfx = classifyMoveSfx(token, before, state);
         AudioFX.play(sfx.name, sfx.kind);
+        if (!undoAnim && !state.won && !state.failed && !res.failed) {
+          const beforeLit = goalLitEntityIds(before);
+          const afterLit = goalLitEntityIds(state);
+          let newlyLit = 0;
+          let newlyOff = 0;
+          for (const id of afterLit) if (!beforeLit.has(id)) newlyLit += 1;
+          for (const id of beforeLit) if (!afterLit.has(id)) newlyOff += 1;
+          if (newlyLit >= 1) {
+            const k = afterLit.size;
+            const rate = k <= 1 ? 1.0 : k === 2 ? 1.122 : 1.26;
+            AudioFX.play("sfx_goal_lock", "ok", { gain: 0.55, playbackRate: rate });
+          } else if (newlyOff >= 1) {
+            AudioFX.playGoalOff();
+          }
+        }
       }
     }
+    if (!undoAnim) maybeHintNudge(); // I29-02: check after the step was counted
     if (!undoAnim && isDirToken(token)) {
       if (state && (state.won || state.failed)) moveBuffer = null;
       armMoveLock();
@@ -2998,19 +3871,35 @@ import {
     return res;
   }
 
+  function goalLitEntityIds(st) {
+    const ids = new Set();
+    if (!st || !Array.isArray(st.entities) || !Array.isArray(st.tiles)) return ids;
+    for (const e of st.entities) {
+      if (e.kind !== Kind.Box && e.kind !== Kind.Hero) continue;
+      if (st.tiles[e.y * st.width + e.x] === Tile.Goal) ids.add(e.id);
+    }
+    return ids;
+  }
+
   function doUndo() {
+    cancelPendingWin(); // F-I40-02
     if (replayCtrl.active) return;
+    if (portalAdBlocking()) return;
     cancelMoveLock();
     if (!Module || typeof Module.undo !== "function") return;
     snapMotion();
     const before = state;
-    Module.undo();
+    let undoRes = null;
+    try { undoRes = JSON.parse(Module.undo() || "{}"); } catch (_) { undoRes = null; }
     prevState = before;
     state = JSON.parse(Module.getState());
     beginMotion(before, state, UNDO_MS);
     rewindFrom(before);
     if (stepCount > 0) stepCount -= 1;
     if (inputHistory.length) inputHistory.pop();
+    // I29-02: only an undo that really stepped back counts; an empty undo does not.
+    if (undoRes && undoRes.ok) rejectFlash = null;
+    if (undoRes && undoRes.ok) hintNudge.undoStreak += 1;
     updateHud();
     updateContextButton();
     hideWin();
@@ -3020,7 +3909,8 @@ import {
       deadlockShown = false;
       clearBanner();
     }
-    AudioFX.play("sfx_undo", "undo");
+    if (undoRes && undoRes.ok) AudioFX.play("sfx_undo", "undo");
+    if (undoRes && undoRes.ok) maybeHintNudge();
     draw();
   }
 
@@ -3037,9 +3927,12 @@ import {
   }
 
   function doReset() {
+    cancelPendingWin(); // F-I40-02
     if (replayCtrl.active) return;
     cancelMoveLock();
     pullCoachShown = false;
+    tapHintTaps = 0; tapHintShown = false; tapHintMoved = false; // I39-03
+    rejectFlash = null;
     snapMotion();
     Module.reset();
     facing.clear();
@@ -3054,6 +3947,7 @@ import {
     hintsUsedThisAttempt = 0;
     hintMaxRevealed = 0;
     hintTier3Reveal = 0;
+    resetHintNudge(); // I29-02
     closeHintDrawer();
     updateHud();
     updateContextButton();
@@ -3105,6 +3999,7 @@ import {
   }
   function beginResetHold(source) {
     if (resetHold.active) return;
+    if (portalAdBlocking()) return;
     resetHold.active = true;
     resetHold.started = performance.now();
     resetHold.source = source;
@@ -3155,17 +4050,71 @@ import {
   }
 
   function hideNarrativeBubble() {
+    // Any hide (move, level change, reset replay, locale repaint) drops a deferred chain.
+    pendingPoemChain = false;
+    poemChainCancelled = false;
     const el = $("#narrativeBubble");
     if (!el) return;
     clearBubbleTimer();
     bubblePaused = false;
     bubbleRemainMs = 0;
+    bubbleSticky = false;
     // hidden waits until the opacity+scale exit ends (or still() finishes it now).
     bubbleMotion.close(el, {
       mode: "hidden",
       onHidden: () => { fitCamera(); },
     });
     fitCamera();
+  }
+
+  // I23-02 plan A: a sticky teaching whisper no longer times out, so the realm poem
+  // queued behind a first-visit whisper is chained when the player dismisses the
+  // whisper by touching the board without moving (stepCount still 0). A valid move
+  // keeps the old rule: the poem only follows while no step has been taken.
+  function poemChainEligibleOnBoard() {
+    const el = $("#narrativeBubble");
+    return !!(bubbleSticky && el && !el.hidden && lastNarrativeKind === "whisper" && stepCount === 0
+      && queuedPoem && queuedPoem.levelId === currentId);
+  }
+
+  // I25-01: decide at pointerup whether the deferred poem should follow.
+  // I39-03: north_01, 0 steps, two consecutive short touch taps -> one swipe hint above the dock.
+  function noteZeroStepTap() {
+    if (currentId !== "north_01" || stepCount !== 0 || customLevelPlaying) return;
+    if (tapHintShown || tapHintMoved || replayCtrl.active) return;
+    if (isBlockingOverlayOpen()) return;
+    tapHintTaps += 1;
+    if (tapHintTaps < 2) return;
+    tapHintShown = true;
+    showBanner(I18n.t("ui.coach.swipeTapHint"), "ok", { key: "ui.coach.swipeTapHint", holdMs: 3200 });
+  }
+
+  function resolvePendingPoemChain() {
+    if (!pendingPoemChain) return;
+    pendingPoemChain = false;
+    poemChainCancelled = false;
+    const poem = queuedPoem && queuedPoem.levelId === currentId ? queuedPoem : null;
+    if (!poem || stepCount !== 0) return; // moved: poem dropped; keep old move rule
+    queuedPoem = null;
+    if (currentId === poem.levelId && stepCount === 0) {
+      showNarrativeBubble({ speaker: poem.speaker, text: poem.text, portraitKey: null, kind: "sector" });
+    }
+  }
+
+  function cancelledPoemChainEligible() {
+    return !!(poemChainCancelled && stepCount === 0 && queuedPoem && queuedPoem.levelId === currentId);
+  }
+
+  function dismissNarrativeBubbleFromBoard() {
+    const el = $("#narrativeBubble");
+    const chain = bubbleSticky && el && !el.hidden && lastNarrativeKind === "whisper" && stepCount === 0
+      && queuedPoem && queuedPoem.levelId === currentId;
+    const poem = chain ? queuedPoem : null;
+    if (poem) queuedPoem = null;
+    hideNarrativeBubble();
+    if (poem && currentId === poem.levelId && stepCount === 0) {
+      showNarrativeBubble({ speaker: poem.speaker, text: poem.text, portraitKey: null, kind: "sector" });
+    }
   }
 
   function clearBubbleTimer() {
@@ -3191,6 +4140,7 @@ import {
       return;
     }
     bubblePaused = false;
+    if (bubbleSticky) return; // I23-02: no auto-hide timer; cover pause/resume lands here too.
     bubbleShownAt = performance.now();
     bubbleTimer = setTimeout(advanceNarrativeBubble, bubbleRemainMs);
   }
@@ -3260,6 +4210,7 @@ import {
     const el = $("#narrativeBubble");
     if (!el) return;
     if (kind) lastNarrativeKind = kind;
+    bubbleSticky = isStickyWhisper(currentId, kind || lastNarrativeKind);
     // Restrained layer: never stack bubble + micro-hint plaques.
     const hint = $("#microHint") || $("#hintBar");
     if (hint) {
@@ -3275,14 +4226,21 @@ import {
     if (body) body.textContent = text || "";
     if (img) {
       const rel = portraitKey || char.portrait;
+      const cleanRel = String(rel || "").replace(/^\.\//, "").replace(/^assets\//, "");
+      const fullPortrait = cleanRel.startsWith("m7-unified/") ? cleanRel : "m7-unified/" + cleanRel;
       const spr = m7Image(rel);
       if (spr) {
-        img.src = "./assets/" + (rel.replace(/^assets\//, ""));
+        img.src = "./assets/" + cleanRel;
         img.classList.remove("is-missing");
+        delete img.dataset.pendingPortrait;
       } else {
         img.removeAttribute("src");
         img.classList.add("is-missing");
         img.dataset.initial = (speaker || char.display_name || "?").slice(0, 1);
+        if (m7Have.has(fullPortrait)) {
+          img.dataset.pendingPortrait = fullPortrait;
+          AssetLoader.prioritize([fullPortrait]);
+        }
       }
     }
     bubbleMotion.open(el, { mode: "hidden" });
@@ -3442,6 +4400,9 @@ import {
   }, true);
   function openStarChart() {
     const m = $("#starChart");
+    const initGroup = CAMPAIGN_GROUPS.find((g) => g.id === chartZone) || CAMPAIGN_GROUPS[0];
+    const initDomain = ["seam", "hidden"].includes(initGroup.id) ? "hub" : initGroup.id;
+    AssetLoader.prioritize(starChartDeferredAssets(initDomain));
     presentOverlay(m, "class");
     document.body.classList.add("chart-open");
     const banner = $("#banner");
@@ -3751,8 +4712,12 @@ import {
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     layer.innerHTML = "";
 
+    if (!coverWarmupDone && !overlayLogicallyOpen($("#starChart"), { mode: "class" })) return;
     const group = CAMPAIGN_GROUPS.find((g) => g.id === chartZone) || CAMPAIGN_GROUPS[0];
     const domain = ["seam", "hidden"].includes(group.id) ? "hub" : group.id;
+    if (overlayLogicallyOpen($("#starChart"), { mode: "class" })) {
+      AssetLoader.prioritize(starChartDeferredAssets(domain));
+    }
     const bg = m7Image("ui/bg_starchart_upgrade.webp");
     const emblem = m7Image("ui/emblem_domain_" + domain + ".webp");
     if (bg && $("#chartBgImg").src !== bg.src) $("#chartBgImg").src = bg.src;
@@ -5047,7 +6012,34 @@ import {
     const vine = "rgba(110, 91, 138, " + (0.4 + 0.2 * pulse).toFixed(3) + ")";
 
     (previews.mirrors || []).forEach((m) => {
-      if (m.blocked) return;
+      if (m.blocked) {
+        // I41-02: subtle static hint on an in-bounds blocked landing cell (wall / water / mirror);
+        // out-of-bounds landings are never drawn. No pulse, so reduced motion looks identical.
+        const t = m.to;
+        if (!t || !Number.isInteger(t.x) || !Number.isInteger(t.y)) return;
+        if (t.x < 0 || t.y < 0 || t.x >= state.width || t.y >= state.height) return;
+        const bc = cellCenter(t);
+        const arm = Math.max(3, cell * 0.085);
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = "rgba(176, 104, 78, 0.34)";
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([3, 3]);
+        ctx.lineCap = "butt";
+        ctx.strokeRect(t.x * cell + 8, t.y * cell + 8, cell - 16, cell - 16);
+        ctx.setLineDash([]);
+        ctx.strokeStyle = "rgba(176, 104, 78, 0.42)";
+        ctx.lineWidth = 1.25;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(bc.x - arm, bc.y - arm);
+        ctx.lineTo(bc.x + arm, bc.y + arm);
+        ctx.moveTo(bc.x + arm, bc.y - arm);
+        ctx.lineTo(bc.x - arm, bc.y + arm);
+        ctx.stroke();
+        ctx.restore();
+        return;
+      }
       const from = cellCenter(m.from);
       const to = cellCenter(m.to);
       const apex = cellCenter(m.apex);
@@ -5308,42 +6300,46 @@ import {
   }
 
   function openEditor() {
-    hideSplash();
-    closeStarChart();
-    closeHintDrawer();
-    hideWin();
-    closeDailyOverlay();
-    closeShareCardPreview();
-    closeBuiltinDrawer();
-    const el = $("#editorOverlay");
-    if (!el) return;
-    presentOverlay(el, "hidden");
-    document.body.classList.add("editor-open");
-    historyBridge.pushLayer("editorOverlay");
-    activateDialogFocus(el);
-    wakeBoard("ui");
-    const w = $("#editorWidth");
-    const h = $("#editorHeight");
-    if (w) w.value = String(editorDraft.grid.width);
-    if (h) h.value = String(editorDraft.grid.height);
-    buildEditorDomainTabs();
-    buildEditorPalette();
-    drawEditorCanvas();
-    const status = $("#editorStatus");
-    if (status) status.textContent = I18n.t("ui.editor.proStatus");
-    const solve = $("#editorSolveResult");
-    if (solve) {
-      solve.hidden = true;
-      solve.textContent = "";
-    }
+    withPortalOverlaySwitch(() => {
+      hideSplash();
+      closeStarChart();
+      closeHintDrawer();
+      hideWin();
+      closeDailyOverlay();
+      closeShareCardPreview();
+      closeBuiltinDrawer();
+      const el = $("#editorOverlay");
+      if (!el) return;
+      presentOverlay(el, "hidden");
+      document.body.classList.add("editor-open");
+      historyBridge.pushLayer("editorOverlay");
+      activateDialogFocus(el);
+      wakeBoard("ui");
+      const w = $("#editorWidth");
+      const h = $("#editorHeight");
+      if (w) w.value = String(editorDraft.grid.width);
+      if (h) h.value = String(editorDraft.grid.height);
+      buildEditorDomainTabs();
+      buildEditorPalette();
+      drawEditorCanvas();
+      const status = $("#editorStatus");
+      if (status) status.textContent = I18n.t("ui.editor.proStatus");
+      const solve = $("#editorSolveResult");
+      if (solve) {
+        solve.hidden = true;
+        solve.textContent = "";
+      }
+    });
   }
 
   function closeEditor() {
-    const el = $("#editorOverlay");
-    if (el) dismissOverlay(el, "hidden");
-    document.body.classList.remove("editor-open");
-    closeBuiltinDrawer();
-    wakeBoard("ui");
+    withPortalOverlaySwitch(() => {
+      const el = $("#editorOverlay");
+      if (el) dismissOverlay(el, "hidden");
+      document.body.classList.remove("editor-open");
+      closeBuiltinDrawer();
+      wakeBoard("ui");
+    });
   }
 
   function editorPaintAt(clientX, clientY) {
@@ -5484,25 +6480,134 @@ import {
     wakeBoard("ui");
   }
 
+  /** I27 D6: mark the cover / star-chart daily entries with ✓ when today (UTC) is cleared. */
+  function refreshDailyEntryState() {
+    let done = false;
+    try {
+      const today = DailyChallenge.utcDateKey();
+      done = DailyChallenge.isCleared(DailyChallenge.loadStore(), today);
+    } catch (_) { done = false; }
+    [["#btnSplashDaily", "ui.splash.daily"], ["#btnChartDaily", "ui.chart.daily"]].forEach(([sel, key]) => {
+      const btn = $(sel);
+      if (!btn) return;
+      btn.classList.toggle("daily-done", done);
+      if (done) {
+        btn.setAttribute("aria-label", I18n.t("ui.daily.entryDoneAria", { label: I18n.t(key) }));
+        btn.dataset.dailyDone = "1";
+      } else {
+        btn.removeAttribute("aria-label");
+        delete btn.dataset.dailyDone;
+      }
+    });
+  }
+
+  /** Clipboard write with textarea + execCommand fallback (non-secure contexts / denied permission). */
+  async function writeClipboardText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext !== false) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (_) { /* fall through to execCommand */ }
+    let ta = null;
+    try {
+      ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      ta.style.top = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand("copy");
+      return !!ok;
+    } catch (_) {
+      return false;
+    } finally {
+      if (ta && ta.parentNode) ta.parentNode.removeChild(ta);
+    }
+  }
+
+  /** I27 D5: copy today's plain-text daily result (only when today is cleared). */
+  async function copyDailyResult() {
+    const today = DailyChallenge.utcDateKey();
+    const store = DailyChallenge.loadStore();
+    const entry = store.clears[today] || null;
+    if (!entry) return false;
+    const streak = DailyChallenge.computeStreak(store, today);
+    const text = DailyChallenge.buildResultText(today, entry, streak.current);
+    const ok = await writeClipboardText(text);
+    if (ok) {
+      showBanner(I18n.t("ui.daily.copied"), "ok", { key: "ui.daily.copied" });
+      AudioFX.play("sfx_ui_tap", "ok", { gain: 0.4 });
+    } else {
+      showBanner(I18n.t("ui.banner.copyFail"), "deadlock", { key: "ui.banner.copyFail" });
+    }
+    return ok;
+  }
+
+  // I35-01: session-only notice ("granted" | "full" | null) shown once on the daily panel.
+  let dailyTokenGrantNotice = null;
+
   function renderDailyOverlay() {
-    const today = DailyChallenge.localDateKey();
+    const today = DailyChallenge.utcDateKey();
     const challenge = DailyChallenge.challengeForDate(today);
     const store = DailyChallenge.loadStore();
     const streak = DailyChallenge.computeStreak(store, today);
     const entry = store.clears[today] || null;
     const dateEl = $("#dailyDateLabel");
-    if (dateEl) dateEl.textContent = today;
+    if (dateEl) dateEl.textContent = today + " " + I18n.t("ui.daily.utcMark", {}, "UTC");
     const meta = $("#dailyChallengeMeta");
     if (meta) {
+      const fc = DailyChallenge.firstClearOf(entry);
+      const tier = DailyChallenge.difficultyOf(challenge.levelId);
       meta.textContent = challenge.domainLabel + " · " + challenge.levelId +
-        (entry ? I18n.t("ui.daily.clearedMeta", { steps: entry.steps, opt: entry.optimal ? I18n.t("ui.daily.optimalMark") : "" }) : I18n.t("ui.daily.unclearedMeta"));
+        " · " + I18n.t("ui.daily.tier." + tier, {}, tier) +
+        (fc
+          ? I18n.t("ui.daily.clearedMetaFirst", {
+            stars: StarRating.starsGlyph(fc.stars, fc.clearMode === "hinted" ? "✧" : "★"),
+            steps: fc.steps,
+            opt: entry.minSteps > 0 && fc.steps <= entry.minSteps ? I18n.t("ui.daily.optimalMark") : "",
+          })
+          : I18n.t("ui.daily.unclearedMeta"));
     }
+    const hardHint = $("#dailyHardHint");
+    if (hardHint) {
+      const showHard = DailyChallenge.difficultyOf(challenge.levelId) === "challenge" && !entry;
+      hardHint.textContent = showHard ? I18n.t("ui.daily.hardHint") : "";
+      hardHint.hidden = !showHard;
+    }
+    refreshDailyEntryState();
     const streakEl = $("#dailyStreakLine");
     if (streakEl) {
-      streakEl.textContent = I18n.t("ui.daily.streakLine", { current: streak.current, longest: streak.longest, total: streak.totalClears });
+      let streakText = I18n.t("ui.daily.streakLine", { current: streak.current, longest: streak.longest, total: streak.totalClears });
+      // I35-01: append hint-token balance (ad portals) or daily-seal count (no-ad builds).
+      const tokens = DailyChallenge.hintTokenState(store);
+      const notice = dailyTokenGrantNotice;
+      dailyTokenGrantNotice = null;
+      if (notice || tokens.balance > 0 || tokens.lastGrantDate) {
+        const kind = portalMayShowAds() ? "token" : "seal";
+        const suffix = notice === "granted" ? "Granted" : notice === "full" ? "Full" : "Balance";
+        streakText += " · " + I18n.t("ui.daily." + kind + suffix, { n: tokens.balance });
+      }
+      streakEl.textContent = streakText;
+      if (notice === "granted") {
+        AudioFX.playDailyRewardSeal();
+        if (!still()) {
+          streakEl.classList.remove("seal-stamp");
+          void streakEl.offsetWidth;
+          streakEl.classList.add("seal-stamp");
+          const clearStamp = () => streakEl.classList.remove("seal-stamp");
+          streakEl.addEventListener("animationend", clearStamp, { once: true });
+          setTimeout(clearStamp, 400);
+        }
+      }
     }
     const shareBtn = $("#btnDailyShare");
     if (shareBtn) shareBtn.hidden = !entry;
+    const copyBtn = $("#btnDailyCopy");
+    if (copyBtn) copyBtn.hidden = !entry;
     const monthEl = $("#dailyMonthLabel");
     if (monthEl) monthEl.textContent = DailyChallenge.monthLabel(dailyCalYear, dailyCalMonth);
     const cal = DailyChallenge.calendarMonth(dailyCalYear, dailyCalMonth, store);
@@ -5528,32 +6633,36 @@ import {
   }
 
   function openDailyOverlay() {
-    hideSplash();
-    closeStarChart();
-    closeHintDrawer();
-    hideWin();
-    closeEditor();
-    closeShareCardPreview();
-    const now = new Date();
-    dailyCalYear = now.getFullYear();
-    dailyCalMonth = now.getMonth() + 1;
-    const el = $("#dailyOverlay");
-    if (!el) return;
-    renderDailyOverlay();
-    presentOverlay(el, "hidden");
-    historyBridge.pushLayer("dailyOverlay");
-    activateDialogFocus(el);
-    wakeBoard("ui");
+    withPortalOverlaySwitch(() => {
+      hideSplash();
+      closeStarChart();
+      closeHintDrawer();
+      hideWin();
+      closeEditor();
+      closeShareCardPreview();
+      const ym = DailyChallenge.utcYearMonth(new Date());
+      dailyCalYear = ym.year;
+      dailyCalMonth = ym.month;
+      const el = $("#dailyOverlay");
+      if (!el) return;
+      renderDailyOverlay();
+      presentOverlay(el, "hidden");
+      historyBridge.pushLayer("dailyOverlay");
+      activateDialogFocus(el);
+      wakeBoard("ui");
+    });
   }
 
   function closeDailyOverlay() {
-    const el = $("#dailyOverlay");
-    if (el) dismissOverlay(el, "hidden");
-    wakeBoard("ui");
+    withPortalOverlaySwitch(() => {
+      const el = $("#dailyOverlay");
+      if (el) dismissOverlay(el, "hidden");
+      wakeBoard("ui");
+    });
   }
 
   async function playDailyChallenge(dateKey) {
-    const key = dateKey || DailyChallenge.localDateKey();
+    const key = dateKey || DailyChallenge.utcDateKey();
     const challenge = DailyChallenge.challengeForDate(key);
     dailyPlayingDate = key;
     closeDailyOverlay();
@@ -5721,6 +6830,10 @@ import {
   }
 
   function bindControls() {
+    // I23-01 (S-I22-01): notice a genuine touch on any control (cover, prologue, HUD)
+    // before the board is ever touched, so the north_01 entry bubble already shows
+    // the swipe copy. noteTouchPointer ignores non-touch pointers and repeats.
+    document.addEventListener("pointerdown", noteTouchPointer, { capture: true, passive: true });
     // Mute button opens the M2 audio panel (bound inside AudioDirector.init).
     const btnHint = $("#btnHint");
     if (btnHint) btnHint.onclick = () => {
@@ -5732,6 +6845,16 @@ import {
     document.querySelectorAll(".hint-tier-btn[data-reveal]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const tier = parseInt(btn.getAttribute("data-reveal"), 10) || 1;
+        // I35-01: spend one hint token to unlock tier 3 without a rewarded ad (ad portals only).
+        if (tier === 3 && hintMaxRevealed < 3 && portalMayShowAds() &&
+            DailyChallenge.hintTokenState(DailyChallenge.loadStore()).balance >= 1) {
+          if (typeof PortalSDK.isAdInFlight === "function" && PortalSDK.isAdInFlight()) return;
+          // Write first; only reveal when the spend was persisted.
+          const spent = DailyChallenge.spendHintToken();
+          if (spent && spent.ok) revealHintTier(3);
+          else refreshHintDrawer();
+          return;
+        }
         if (tier === 3 && hintMaxRevealed < 3 && portalMayShowAds()) {
           const boardId = currentId;
           const boardSteps = stepCount;
@@ -5981,25 +7104,56 @@ import {
     const btnChartDaily = $("#btnChartDaily");
     if (btnChartDaily) btnChartDaily.onclick = () => openDailyOverlay();
     $("#btnContinue").onclick = () => { dailyPlayingDate = null; loadLevel(nextRecommendedId()); };
+    let nextLevelInFlight = false;
+    const winCardButtons = () => ["#btnNextLevel", "#btnReplayClear", "#btnShareCard", "#btnBackChart"]
+      .map((sel) => $(sel)).filter(Boolean);
     $("#btnNextLevel").onclick = async () => {
+      // F-I24-01: re-entry guard. A second activation while the commercial break is pending
+      // must not fall through to loading the next level (the SDK answers "busy" immediately).
+      if (nextLevelInFlight || starChartReturnInFlight || portalAdBlocking()) return;
+      nextLevelInFlight = true;
+      const lockedButtons = winCardButtons().map((b) => [b, b.disabled]);
+      for (const [b] of lockedButtons) b.disabled = true;
+      try {
+      // I31-01: daily clear -> back to the daily panel (streak / calendar), no interstitial, no level load.
+      if (dailyPlayingDate) {
+        dailyPlayingDate = null;
+        hideWin();
+        openDailyOverlay();
+        return;
+      }
       dailyPlayingDate = null;
       const idx = LEVEL_IDS.indexOf(currentId);
       const next = idx >= 0 && idx < LEVEL_IDS.length - 1 ? LEVEL_IDS[idx + 1] : nextRecommendedId();
-      if (portalMayShowAds() && sectorsDiffer(currentId, next)) {
+      // I31-02: every ad portal (Poki, CrazyGames, GameDistribution, GamePix, Y8) requests a
+      // mid-roll / interstitial at the natural break on every "next level" press. Whether it is
+      // shown is decided by the SDK gate (Poki/CrazyGames/GamePix/Y8: 3 clears + 180 s; GD: 2 clears + 75 s).
+      // Y8: interstitial (type "next") only on the "next level" button, at the natural break between levels.
+      if (portalMayShowAds()) {
         // Await the ad before any level change. Do not markBusy during this
         // window; a later scene dissolve must wait until the await returns
         // and must not hold the governor busy while the ad is in flight.
-        // Commercial breaks are limited to a domain change. Same-domain
-        // next-level and in-level play do not interrupt.
-        await PortalSDK.requestCommercialBreak();
+        // Commercial breaks stay on natural breaks only: in-level play never interrupts.
+        const res = await PortalSDK.requestCommercialBreak();
+        // Busy = another ad request owns the break; never change level on its behalf.
+        if (res && res.reason === "busy") return;
       }
       await loadLevel(next);
       syncPortalGameplay();
+      } finally {
+        nextLevelInFlight = false;
+        for (const [b, wasDisabled] of lockedButtons) b.disabled = wasDisabled;
+      }
     };
-    $("#btnBackChart").onclick = () => { hideWin(); void returnToStarChart(); };
+    $("#btnBackChart").onclick = () => {
+      if (nextLevelInFlight || starChartReturnInFlight || portalAdBlocking()) return;
+      hideWin();
+      void returnToStarChart();
+    };
     const btnShareCard = $("#btnShareCard");
     if (btnShareCard) {
       btnShareCard.onclick = () => {
+        if (nextLevelInFlight || starChartReturnInFlight || portalAdBlocking()) return;
         const payload = buildSharePayloadFromClear(currentId, lastClearPatch, {
           date: dailyPlayingDate || ShareCard.localDateKey(),
           domain: dailyPlayingDate ? I18n.t("ui.daily.domainDated", { date: dailyPlayingDate }) : undefined,
@@ -6008,7 +7162,10 @@ import {
       };
     }
     const btnReplayClear = $("#btnReplayClear");
-    if (btnReplayClear) btnReplayClear.onclick = () => openReplayFromClear();
+    if (btnReplayClear) btnReplayClear.onclick = () => {
+      if (nextLevelInFlight || portalAdBlocking()) return;
+      void openReplayFromClear();
+    };
     const btnReplayPlay = $("#btnReplayPlay");
     if (btnReplayPlay) btnReplayPlay.onclick = () => replayCtrl.togglePlay();
     const btnReplayBack = $("#btnReplayBack");
@@ -6063,7 +7220,7 @@ import {
     const btnDailyShare = $("#btnDailyShare");
     if (btnDailyShare) {
       btnDailyShare.onclick = () => {
-        const today = DailyChallenge.localDateKey();
+        const today = DailyChallenge.utcDateKey();
         const store = DailyChallenge.loadStore();
         const entry = store.clears[today];
         const challenge = DailyChallenge.challengeForDate(today);
@@ -6077,6 +7234,10 @@ import {
           minStepsAtClear: entry.minSteps || 0,
         }, { date: today, domain: I18n.t("ui.daily.domainDated", { date: today }), levelName: challenge.title }));
       };
+    }
+    const btnDailyCopy = $("#btnDailyCopy");
+    if (btnDailyCopy) {
+      btnDailyCopy.onclick = () => copyDailyResult();
     }
     const btnDailyPrev = $("#btnDailyPrevMonth");
     if (btnDailyPrev) {
@@ -6251,14 +7412,59 @@ import {
         const otherOpen = (allowKey) => Object.entries(snap).some(([k, v]) => v && k !== "inPlay" && k !== allowKey);
         if (snap.splashVisible && !otherOpen("splashVisible")) {
           e.preventDefault();
-          queueCoverPlay();
+          startFromCover();
           return;
         }
         if (snap.winOverlay && !otherOpen("winOverlay")) {
-          e.preventDefault();
+          // S-I42-01: same focus pass-through as F-I40-01 for Space — if focus sits on another
+          // interactive win-card control (Daily hook / Replay / Share / Back to chart), leave
+          // Enter to that control instead of hijacking it into "next level".
           const nextBtn = $("#btnNextLevel");
+          const active = document.activeElement;
+          const blurred = !active || active === document.body || active === document.documentElement;
+          let otherControl = false;
+          if (!blurred && active !== nextBtn && active.id !== "btnNextLevel" && active.id !== "winOverlay") {
+            const tag = String(active.tagName || "").toLowerCase();
+            const role = active.getAttribute && active.getAttribute("role");
+            const ti = active.getAttribute && active.getAttribute("tabindex");
+            otherControl = tag === "button" || tag === "input" || tag === "select" || tag === "textarea" ||
+              tag === "summary" || (tag === "a" && active.hasAttribute("href")) ||
+              role === "button" || role === "link" || (ti !== null && ti !== undefined && ti !== "-1") ||
+              !!active.isContentEditable;
+          }
+          if (otherControl) return;
+          e.preventDefault();
           if (nextBtn) nextBtn.click();
           return;
+        }
+      }
+      // I40-02: Space on the win overlay also continues, even after the modal lost focus.
+      // F-I40-01: if focus sits on another interactive control (Replay / Share / Back to chart ...),
+      // leave Space to that control instead of hijacking it into "next level".
+      if (e.key === " " || e.code === "Space") {
+        if (!(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey)) {
+          const snap = navSnapshot();
+          const otherOpen = (allowKey) => Object.entries(snap).some(([k, v]) => v && k !== "inPlay" && k !== allowKey);
+          if (snap.winOverlay && !otherOpen("winOverlay")) {
+            const nextBtn = $("#btnNextLevel");
+            const active = document.activeElement;
+            const blurred = !active || active === document.body || active === document.documentElement;
+            let otherControl = false;
+            if (!blurred && active !== nextBtn && active.id !== "btnNextLevel" && active.id !== "winOverlay") {
+              const tag = String(active.tagName || "").toLowerCase();
+              const role = active.getAttribute && active.getAttribute("role");
+              const ti = active.getAttribute && active.getAttribute("tabindex");
+              otherControl = tag === "button" || tag === "input" || tag === "select" || tag === "textarea" ||
+                tag === "summary" || (tag === "a" && active.hasAttribute("href")) ||
+                role === "button" || role === "link" || (ti !== null && ti !== undefined && ti !== "-1") ||
+                !!active.isContentEditable;
+            }
+            if (!otherControl) {
+              e.preventDefault();
+              if (!e.repeat && nextBtn) nextBtn.click();
+              return;
+            }
+          }
         }
       }
       // QA-B3: any open overlay/dialog must not drive the board underneath.
@@ -6309,20 +7515,57 @@ import {
 
     let pointers = new Map();
     let swipeOrigin = null;
+    // I22 F-ITCHM-01: only the gesture's primary pointer drives the swipe; extra
+    // fingers are ignored so they can neither cancel nor trigger a move.
+    let swipePointerId = null;
+    let swipeMoved = false; // I40-01: a touch gesture already stepped during pointermove
+    const resetSwipe = () => {
+      pointers.clear();
+      swipeOrigin = null;
+      swipePointerId = null;
+      swipeMoved = false;
+    };
     canvas.addEventListener("pointerdown", (e) => {
-      hideNarrativeBubble();
-      canvas.setPointerCapture(e.pointerId);
+      noteTouchPointer(e);
+      if (e.isPrimary === false) return;
+      if (!poemChainEligibleOnBoard() && !cancelledPoemChainEligible()) dismissNarrativeBubbleFromBoard();
+      else { hideNarrativeBubble(); pendingPoemChain = true; } // I25-01: defer the poem to pointerup
+      // A stale gesture (missing up/cancel) must not block the next swipe.
+      resetSwipe();
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      swipePointerId = e.pointerId;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pointers.size === 1) swipeOrigin = { x: e.clientX, y: e.clientY, t: Date.now() };
+      swipeOrigin = { x: e.clientX, y: e.clientY, t: Date.now() };
     });
     canvas.addEventListener("pointermove", (e) => {
       if (!pointers.has(e.pointerId)) return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      // I40-01: touch only. Step as soon as the finger travels far enough, and keep
+      // stepping while it stays down. First step keeps SWIPE_MIN = 28 (M3-QA-2);
+      // later steps need a longer stride so one quick flick does not walk 2 tiles.
+      if (e.pointerType !== "touch" || !swipeOrigin) return;
+      if (swipePointerId !== null && e.pointerId !== swipePointerId) return;
+      const contStep = Math.max(40, Math.round(cell * 0.65));
+      for (let guard = 0; guard < 8 && swipeOrigin; guard++) {
+        const dx = e.clientX - swipeOrigin.x, dy = e.clientY - swipeOrigin.y;
+        const dist = Math.hypot(dx, dy);
+        const need = swipeMoved ? contStep : SWIPE_MIN;
+        if (dist < need) break;
+        if (Math.abs(dx) > Math.abs(dy)) requestMove(dx > 0 ? "E" : "W");
+        else requestMove(dy > 0 ? "S" : "N");
+        swipeMoved = true;
+        // Advance the anchor by one stride along the dominant axis (keeps leftover
+        // travel, so a long drag is not starved by per-event resets).
+        if (Math.abs(dx) > Math.abs(dy)) swipeOrigin = { x: swipeOrigin.x + Math.sign(dx) * need, y: swipeOrigin.y, t: swipeOrigin.t };
+        else swipeOrigin = { x: swipeOrigin.x, y: swipeOrigin.y + Math.sign(dy) * need, t: swipeOrigin.t };
+      }
     });
     canvas.addEventListener("pointerup", (e) => {
+      if (swipePointerId !== null && e.pointerId !== swipePointerId) return;
       const start = swipeOrigin;
       pointers.delete(e.pointerId);
-      if (pointers.size === 0 && start) {
+      swipePointerId = null;
+      if (pointers.size === 0 && start && !swipeMoved) {
         const dx = e.clientX - start.x, dy = e.clientY - start.y;
         const dist = Math.hypot(dx, dy);
         // M3-QA-2: only ≥28px swipes move. <28px (incl. <15px taps) never mis-step.
@@ -6340,13 +7583,30 @@ import {
           const y = Math.floor(((e.clientY - rect.top) * canvas.height / rect.height / cam.scale - ISLAND.top) / cell);
           const stepTok = pathfindStep(x, y);
           if (stepTok) requestMove(stepTok);
+        } else if (e.pointerType === "touch") {
+          // I39-03: short touch tap never moves (M3-QA-2); two of them may show swipe guidance.
+          noteZeroStepTap();
         }
         swipeOrigin = null;
       }
+      // I25-01: after move / click-pathfind handling, chain the poem only if nothing moved.
+      resolvePendingPoemChain();
     });
-    canvas.addEventListener("pointercancel", () => {
-      pointers.clear();
-      swipeOrigin = null;
+    canvas.addEventListener("pointercancel", (e) => {
+      if (swipePointerId !== null && e && e.pointerId !== swipePointerId) return;
+      resetSwipe();
+      // I25-01: cancelled gesture shows no poem and keeps the queued poem for the next tap.
+      if (pendingPoemChain) poemChainCancelled = true;
+      pendingPoemChain = false;
+    });
+    canvas.addEventListener("lostpointercapture", (e) => {
+      // Capture lost without pointerup (e.g. gesture takeover): drop stale state.
+      if (swipePointerId !== null && e && e.pointerId === swipePointerId) resetSwipe();
+      // Normal release fires lostpointercapture after pointerup, when the flag is already resolved.
+      if (pendingPoemChain && (!e || swipePointerId === null || e.pointerId === swipePointerId)) {
+        poemChainCancelled = true;
+        pendingPoemChain = false;
+      }
     });
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
@@ -6570,6 +7830,7 @@ import {
     refreshSplashCta();
     try { updateHud(); } catch (_) {}
     try { fitSealGlyphs(); } catch (_) {}
+    try { refreshAnonDiagPreview(); } catch (_) {}
     try { repaintNarrativeForLocale(); } catch (_) {}
     try { repaintBannerForLocale(); } catch (_) {}
     try {
@@ -6703,9 +7964,10 @@ import {
         // before the matching unsuspend. wake() is not a busy owner: while
         // the ad is in flight shouldSleep cancels queued frames; when the
         // await ends, the same wake resumes them.
-        if (reason === "ad") renderGov.wake("ad");
+        if (reason === "ad" || reason === "gamepix-pause" || reason === "y8-ad") renderGov.wake("ad");
       },
     });
+    const wasmPromise = bootWasm();
     I18n.init({ portalMode: PortalSDK.isPortal() });
     applyPortalChrome();
     reducedMotion = readReducedMotion();
@@ -6718,8 +7980,7 @@ import {
     requestAnimationFrame(() => {
       try { fitSealGlyphs(); } catch (_) {}
     });
-    await AssetLoader.init();
-    await loadM7Index();
+    await Promise.all([AssetLoader.init(), loadM7Index()]);
     applyPlayBackground();
     AudioDirector.init(AssetLoader);
     AudioFX.setScene("cover");
@@ -6759,11 +8020,12 @@ import {
       }).observe(stage);
     }
     hiddenPreviewUnlocked = readHiddenPreviewFlag();
-    await bootWasm();
+    await wasmPromise;
     // Warm-load recommended level under the splash so "开始探索" enters instantly.
     await loadLevel(nextRecommendedId());
     coverWarmupDone = true;
     PortalSDK.loadingFinished();
+    AssetLoader.startBackgroundPreload(deferredAssetsForWorld(world));
     if (coverPlayQueued) await beginCoverPlay();
     if (!PortalSDK.isPortal() && !IS_CURATED_DEMO && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
@@ -6773,6 +8035,15 @@ import {
     window.addEventListener("popstate", (ev) => {
       historyBridge.onPopState(ev, handleBackPress);
     });
+    // I28-01: global contextmenu block (portal rejection red line). Bubble phase, preventDefault
+    // only (never stopPropagation) so star-chart node right-click (replay / Shift share card)
+    // keeps working. Typing targets and the anon diagnostic <pre> keep the system menu.
+    document.addEventListener("contextmenu", (ev) => {
+      const t = ev.target;
+      if (isTypingTarget(t)) return;
+      if (t && typeof t.closest === "function" && t.closest("#anonDiagText")) return;
+      ev.preventDefault();
+    });
     window.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") {
         ev.preventDefault();
@@ -6781,9 +8052,35 @@ import {
     });
     document.addEventListener("visibilitychange", () => {
       AudioDirector.setSystemSuspended("visibility", !!document.hidden);
+      // Back to a visible tab: drop the window-blur suspend only if the window really has focus.
+      if (!document.hidden && windowHasFocus()) {
+        windowBlurPaused = false;
+        AudioDirector.setSystemSuspended("window-blur", false);
+      }
       syncPortalGameplay();
       wakeBoard("visibility");
       syncSplashDust();
+    });
+    // Y8 requirement (all portals): losing window focus pauses + mutes; own suspend reason so the
+    // player's mute preference and ad suspend reasons are untouched.
+    function windowHasFocus() {
+      try { return typeof document.hasFocus === "function" ? document.hasFocus() : true; } catch (_) { return true; }
+    }
+    window.addEventListener("blur", () => {
+      windowBlurPaused = true;
+      AudioDirector.setSystemSuspended("window-blur", true);
+      if (PortalSDK.isPortal()) {
+        if (typeof PortalSDK.getPlatform === "function" && PortalSDK.getPlatform() === "crazygames") syncPortalGameplay();
+        else PortalSDK.gameplayStop();
+      }
+      wakeBoard("window-blur");
+    });
+    window.addEventListener("focus", () => {
+      if (document.hidden) return;
+      windowBlurPaused = false;
+      AudioDirector.setSystemSuspended("window-blur", false);
+      syncPortalGameplay();
+      wakeBoard("window-focus");
     });
     systemMotion.addEventListener("change", () => { reducedMotion = readReducedMotion(); syncReducedMotionUI(); });
     navigator.connection?.addEventListener("change", syncReducedMotionUI);

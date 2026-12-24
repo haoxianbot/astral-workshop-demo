@@ -85,8 +85,8 @@ export const catalog = Object.freeze({
       "bestStarsTitlePlain": "Best {n}★",
       "unclearedAlt": "Not cleared",
       "actionsAria": "Actions",
-      "kbLegend": "Arrows / WASD Move · Z Undo · Hold R Reset · H Hint · Space Wait · E Mirror · M Mute",
-      "kbLegendSwap": "Arrows / WASD Move · Tab Pass the lamp · Z Undo · Hold R Reset · H Hint · Space Wait · E Mirror · M Mute",
+      "kbLegend": "Arrows / WASD Move · Z Undo · Hold R Reset · H Hint · Space Wait · E Call the mirror · M Mute",
+      "kbLegendSwap": "Arrows / WASD Move · Tab Pass the lamp · Z Undo · Hold R Reset · H Hint · Space Wait · E Call the mirror · M Mute",
       "resetShort": "Hold to reset this puzzle"
     },
     "win": {
@@ -100,13 +100,26 @@ export const catalog = Object.freeze({
       "share": "Export result card",
       "replay": "Replay your star trail",
       "next": "Next puzzle",
+      "dailyBack": "Back to daily star chart",
       "backChart": "Back to star chart",
       "starsAria": "Stars earned",
       "dailyLine": "Daily clear · {stars} · {date}",
+      "dailyLineFirst": "Daily clear · first clear {stars} · {steps} moves · {date} UTC",
       "customLine": "Custom clear · {stars}",
       "hintedLine": "Hinted clear · {stars} · soft star on the chart",
       "soloLine": "Solo clear · {stars} · gold star on the chart",
-      "stepsPlaceholder": "Steps —"
+      "stepsPlaceholder": "Steps —",
+      "sectorNorth": "North",
+      "sectorEast": "East",
+      "sectorSouth": "South",
+      "sectorWest": "West",
+      "sectorSeam": "the Seam",
+      "sectorHidden": "Hidden Stars",
+      "sectorProgress": "{sector} · {done} / {total} cleared · {remaining} more to finish this sector",
+      "sectorDoneNext": "{sector} · all {total} cleared · on to {next}",
+      "sectorDone": "{sector} · all {total} cleared",
+      "dailyHook": "Today's Star Chart · +1 Hint",
+      "dailyHookPlain": "Today's Star Chart"
     },
     "replay": {
       "title": "Star trail replay",
@@ -123,7 +136,8 @@ export const catalog = Object.freeze({
       "tier1": "How things work",
       "tier2": "Plan your route",
       "tier3": "Your next move",
-      "tier3Rewarded": "Your next move (watch short ad)",
+      "tier3Rewarded": "Watch ad · Next move",
+      "tier3Token": "Use 1 hint token · Next move ({n}/3)",
       "badge1": "1",
       "badge2": "2",
       "badge3": "3",
@@ -234,6 +248,11 @@ export const catalog = Object.freeze({
       "streak": "Current streak: {current} · Best: {best}",
       "play": "Play today’s puzzle",
       "share": "Export today’s result card",
+      "copy": "Copy result",
+      "copyText": "Astral Workshop · Daily {date} (UTC) · {stars} · {steps} moves on first clear · Streak {streak}",
+      "copied": "Today’s result copied.",
+      "clearedMetaFirst": " · first clear {stars} · {steps} moves{opt}",
+      "entryDoneAria": "{label} · completed today",
       "prevMonth": "Previous month",
       "nextMonth": "Next month",
       "weekdays": [
@@ -255,9 +274,22 @@ export const catalog = Object.freeze({
       "clearedMeta": " · cleared in {steps} steps{opt}",
       "optimalMark": " (optimal)",
       "unclearedMeta": " · not stamped yet",
+      "tier": {
+        "basic": "Easy",
+        "standard": "Medium",
+        "challenge": "Challenge"
+      },
+      "hardHint": "A tougher puzzle today. Hints are always available if you get stuck.",
+      "tokenBalance": "Hint tokens {n}/3",
+      "tokenGranted": "Hint token +1 · {n}/3",
+      "tokenFull": "Hint tokens full · 3/3",
+      "sealBalance": "Daily seals {n}/3",
+      "sealGranted": "Daily seal +1 · {n}/3",
+      "sealFull": "Daily seals full · 3/3",
       "cellDone": " · stamped",
       "cellMiss": " · missed",
       "domainDated": "Daily chart · {date}",
+      "utcMark": "UTC",
       "streakPlaceholder": "Streak — · best —",
       "wd0": "Su",
       "wd1": "Mo",
@@ -490,7 +522,7 @@ export const catalog = Object.freeze({
       "north_01_desktop": "Use Arrow keys / WASD (or click a tile) to move · Z to undo · Hold R to reset · H for hints. Push the star-crate aside, then step onto the lamp pedestal.",
       "north_03": "Stand in front of the crate, face away from it, then step away once to pull it after you.",
       "north_04": "No need to go the long way. Walk into the star-crate beside you, and you will trade places.",
-      "east_01": "Tap the mirror action, or press E or Space to try the mirror.",
+      "east_01": "Tap Call the mirror, or press E or Space to try the mirror.",
       "south_01": "The arrows on the water show the current. Lily boats drift along with it.",
       "west_01": "Aim the prism so the beam lights the receiver",
       "hxm_01": "Across the seam, both domain rules apply at once"
@@ -500,6 +532,7 @@ export const catalog = Object.freeze({
       "desktop": "Use Arrow keys / WASD (or click a tile) to move, Z to undo, hold R to reset, and H for hints. Push the star-crate aside, then step onto the lamp pedestal.",
       "north03Pull": "That push does not move it. Stand in front of the crate, face away from it, and step away to pull. Arrow keys or WASD do the same.",
       "north03PullTouch": "That push does not move it. Stand in front of the crate, face away from it, and swipe one step away to pull.",
+      "swipeTapHint": "Swipe to move",
       "dismiss": "Got it"
     },
     "save": {
@@ -942,7 +975,7 @@ export const catalog = Object.freeze({
     },
     "staged": {
       "north_05": {
-        "s1": "Pass the lamp by skill: Cheng pushes, Suling draws. Hand the lamp first to the one who can pull.",
+        "s1": "Pass the lamp by skill: Cheng pushes, Suling draws. Hand the lamp first to the one who can pull. At the start, have Cheng move north to clear the passage, then pass the lamp to Suling.",
         "s2": "Suling draws the star-crate out of the narrow mouth a push cannot clear, and leaves the southern pedestals open.",
         "s3": "Hand the lamp back to Cheng for a pushing stretch. The last stretch is Suling again: she finishes, and you each step onto a pedestal."
       },
@@ -953,14 +986,14 @@ export const catalog = Object.freeze({
       },
       "north_08": {
         "s1": "The lamp cycles Cheng, then Ni, then Xiaoman. Cheng and Xiaoman push. Only Ni can swap places with a crate.",
-        "s2": "Cheng starts by pushing the northern row of star-crates out of the way.",
+        "s2": "Cheng starts by pushing the northern row of star-crates out of the way. Don't push the two northern crates all the way to the east end, or one of them will end up on the northern lamp pedestal.",
         "s3": "Pass the lamp to Ni. She swaps the crate stuck in the corner onto a square a push can reach.",
         "s4": "Then Xiaoman pushes the remaining crates into place. Hand the lamp back to Cheng, and all three step onto the eastern pedestals."
       },
       "north_09": {
         "s1": "The lamp cycles Cheng, then Ni, then Suling. Cheng pushes, Ni swaps, and Suling pulls.",
-        "s2": "Start by handing the lamp to Ni so she can swap the northern pair aside. Then Suling pulls the crate out of the southern dead end.",
-        "s3": "Once the crates are loose, hand the lamp back to Cheng and push the row toward the three southern pedestals. If a push sticks, change hands.",
+        "s2": "First pass the lamp to Ni, who goes around to the south and trades places with Suling. Then Suling pulls the crate out of the southern dead end toward the west. Leave the two northern star-crates where they are.",
+        "s3": "Once that crate is free, keep passing the lamp so Cheng, Ni, and Suling can each head south down the shaft and stand on one of the three southern lamp pedestals. There is no need to push any star-crate onto a pedestal.",
         "s4": "Each time the lamp moves, only that friend walks onto the pedestal she can reach. All three must stand on a lamp."
       },
       "east_17": {
@@ -970,7 +1003,7 @@ export const catalog = Object.freeze({
       "east_18": {
         "s1": "Roll the mirror. One mirror is fixed and one can roll. Push the rolling mirror until the two face each other.",
         "s2": "Split the path: stand between them and call the silver shade. Let the shade walk the side you cannot.",
-        "s3": "The crate on the lamp has to move, and a friend has to stand there. Pushing and calling take turns. One call will not cross the whole hall."
+        "s3": "The crate on the lamp has to move, and then you stand there. Pushing and calling take turns. One call will not cross the whole hall."
       },
       "west_08": {
         "s1": "Step into the orange light and cross the water where there is no bridge.",
@@ -999,7 +1032,7 @@ export const catalog = Object.freeze({
       },
       "fusion_m2_09": {
         "s1": "Wait for the tide. Step onto the lily boat. This tide is long: ride to the far bank, and do not step off mid-channel.",
-        "s2": "Then pull. Once ashore, stand on the outer side of the crate that sits on the pedestal and draw it off with the bell.",
+        "s2": "Then pull. Once ashore, stand just below the crate that sits on the pedestal and draw it off with the bell.",
         "s3": "When the pedestal is clear, stand on it yourself."
       }
     },
@@ -1047,7 +1080,7 @@ export const catalog = Object.freeze({
     "west_01": "Yellow sun opens the gate",
     "west_03": "Orange light crosses the water",
     "west_05": "Pass the lamp and share one beam",
-    "hxm_01": "Cross the mirror, then pull across the fold",
+    "hxm_01": "Pull it back, then cross the mirror",
     "fusion_m2_01": "Ride ashore, then clear the crate",
     "fusion_m2_03": "Drift into view, then call the mirror"
   },
@@ -1068,7 +1101,7 @@ export const catalog = Object.freeze({
     "north_03": {
       "title": "A Bell at Your Back",
       "speaker": "Suling",
-      "whisper": "It won’t be pushed. Stand in front of the crate, face away from it, then swipe one step away to pull it after you. Swipe on the board to move: up north, down south, left west, right east; a tap or very short drag does not move.",
+      "whisper": "It won’t be pushed. Stand in front of the crate, face away from it, then swipe one step away to pull it after you.",
       "whisperDesktop": "It won’t be pushed. Stand in front of the crate, face away from it, then take one step away to pull it after you. Arrow keys or WASD do the same.",
       "speakerId": "suling"
     },
@@ -1115,7 +1148,7 @@ export const catalog = Object.freeze({
     "east_01": {
       "title": "A Call Across the Water",
       "speaker": "Cheng",
-      "whisper": "Face the mirror and call softly. It’ll carry you to the far bank.",
+      "whisper": "Stand on the arm that reaches out from the mirror, then use Call the mirror. You’ll cross to the far side.",
       "speakerId": "cheng"
     },
     "east_02": {
@@ -1133,7 +1166,7 @@ export const catalog = Object.freeze({
     "east_04": {
       "title": "Change Shores",
       "speaker": "Cheng",
-      "whisper": "Stand on the mirror’s arm and call. You change shores and land on the far bank.",
+      "whisper": "Stand on the mirror’s arm and call. You change shores and land on the far bank. In this puzzle you call twice, and walk over in between.",
       "speakerId": "cheng"
     },
     "east_05": {
@@ -1163,19 +1196,19 @@ export const catalog = Object.freeze({
     "east_09": {
       "title": "Gap in the Hall",
       "speaker": "Suling",
-      "whisper": "A pillar splits the long hall. Push the mirror until the well lines up.",
+      "whisper": "A partition splits the long hall. Push the mirror until it sits in the column directly above the lamp pedestal below, step back onto the mirror’s arm, then call.",
       "speakerId": "suling"
     },
     "east_10": {
       "title": "Side Hall Well",
       "speaker": "Suling",
-      "whisper": "Slip past the side alcove, then push the mirror over the deep well.",
+      "whisper": "Push the mirror until it sits in the column directly above the lamp pedestal below, step back onto the mirror’s arm, then call to land on the pedestal below.",
       "speakerId": "suling"
     },
     "east_11": {
       "title": "Three Steps for a Mirror",
       "speaker": "Ni",
-      "whisper": "Push the mirror two squares farther. Watch how it points the way to the lamp pedestal across the water.",
+      "whisper": "Push the mirror until it sits in the column directly above the lamp pedestal below, step back onto the mirror’s arm, then call.",
       "speakerId": "ni"
     },
     "east_12": {
@@ -1211,7 +1244,7 @@ export const catalog = Object.freeze({
     "east_17": {
       "title": "Box on the Lamp",
       "speaker": "Cheng",
-      "whisper": "A star-box sits on the lamp. Push the mirror to where it can see the lamp, and one call swaps you in.",
+      "whisper": "A star-crate sits on the lamp. Push the mirror to where its arm can see that crate, and one call swaps you in.",
       "speakerId": "cheng"
     },
     "east_18": {
@@ -1223,7 +1256,7 @@ export const catalog = Object.freeze({
     "hxm_01": {
       "title": "A Tug Across the Fold",
       "speaker": "Suling",
-      "whisper": "The star-crate is on the far side of the fold. Go through the mirror first, then give it a gentle pull.",
+      "whisper": "The star-crate is on the far side of the fold. Give it a gentle pull first, then go through the mirror.",
       "speakerId": "suling"
     },
     "hxm_02": {
@@ -1254,7 +1287,7 @@ export const catalog = Object.freeze({
     "hxm_06": {
       "title": "A Bell in the South",
       "speaker": "Suling",
-      "whisper": "Start on the square to the south. My bell can draw the star-crate back from across the fold.",
+      "whisper": "Step north onto the upper row first. My bell can draw the star-crate back from across the fold.",
       "speakerId": "suling"
     },
     "hxm_07": {
@@ -1278,8 +1311,8 @@ export const catalog = Object.freeze({
     "hxm_10": {
       "title": "A Lamp on Either Page",
       "speaker": "Cheng",
-      "whisper": "Two friends, two lamps. There’s a place to come home to on each side of the fold. Tap Pass the lamp below.",
-      "whisperDesktop": "Two friends, two lamps. There’s a place to come home to on each side of the fold. Press Tab to pass the lamp.",
+      "whisper": "Two friends, two lamps. Both lamps wait on the far page of the fold. Tap Pass the lamp below.",
+      "whisperDesktop": "Two friends, two lamps. Both lamps wait on the far page of the fold. Press Tab to pass the lamp.",
       "speakerId": "cheng"
     },
     "hxm_11": {
@@ -1328,13 +1361,13 @@ export const catalog = Object.freeze({
     "south_07": {
       "title": "Twin Pads to Shore",
       "speaker": "Suling",
-      "whisper": "Two lily pads ferry you in turn. Wait for the east lamp's tile.",
+      "whisper": "Two lily pads ferry you in turn. At the east bank, step onto the lamp’s square.",
       "speakerId": "suling"
     },
     "south_08": {
       "title": "The Long Tide’s Beat",
       "speaker": "Cheng",
-      "whisper": "Give this channel a few more beats. Don’t hop off early, but don’t let the bank slip by.",
+      "whisper": "No need to wait long in this channel. Step ashore, follow the north bank east, and don’t drift past the lamp.",
       "speakerId": "cheng"
     },
     "south_09": {
@@ -1352,8 +1385,8 @@ export const catalog = Object.freeze({
     "south_11": {
       "title": "A Shared Boat, a Shared Light",
       "speaker": "Cheng",
-      "whisper": "I’ll go ashore first. When the lily boat drifts back, it’s her turn aboard. Tap Pass the lamp below.",
-      "whisperDesktop": "I’ll go ashore first. When the lily boat drifts back, it’s her turn aboard. Press Tab to pass the lamp.",
+      "whisper": "I’ll go ashore first. The lily boat will keep drifting on, and then it’s her turn aboard. Tap Pass the lamp below.",
+      "whisperDesktop": "I’ll go ashore first. The lily boat will keep drifting on, and then it’s her turn aboard. Press Tab to pass the lamp.",
       "speakerId": "cheng"
     },
     "south_12": {
@@ -1432,7 +1465,7 @@ export const catalog = Object.freeze({
     "west_10": {
       "title": "Double Leap to the Gate",
       "speaker": "Cheng",
-      "whisper": "Leap both waters, open the yellow gate, then walk to the lamp.",
+      "whisper": "Leap both waters, pass through the rainbow gate, then walk to the lamp.",
       "speakerId": "cheng"
     },
     "west_11": {
@@ -1506,7 +1539,7 @@ export const catalog = Object.freeze({
     "fusion_m2_08": {
       "title": "A Leap in the Deep Well",
       "speaker": "Cheng",
-      "whisper": "The orange light can’t find its way until you move the star-crate out of the narrow hall.",
+      "whisper": "Go around to the orange light, borrow it to cross the star channel, then walk to the lamp pedestal.",
       "speakerId": "cheng"
     },
     "fusion_m2_09": {
@@ -1584,7 +1617,7 @@ export const catalog = Object.freeze({
     "hidden_07": {
       "title": "Two Crates on the Lamp",
       "speaker": "Cheng",
-      "whisper": "Two star-crates are sitting on the lamp pedestal. Once ashore, push them both off in one go.",
+      "whisper": "One star-crate sits on the lamp pedestal, and another waits beside it. Once ashore, push them both off in one go.",
       "speakerId": "cheng"
     },
     "hidden_08": {
@@ -1632,7 +1665,7 @@ export const catalog = Object.freeze({
     "hidden_15": {
       "title": "A Little Farther to the Lamp",
       "speaker": "Cheng",
-      "whisper": "The channel stretches a little farther still. Step ashore, then push the star-crate off the lamp pedestal.",
+      "whisper": "The channel stretches a little farther still. Step ashore and follow the north bank east to the lamp pedestal.",
       "speakerId": "cheng"
     },
     "hidden_16": {

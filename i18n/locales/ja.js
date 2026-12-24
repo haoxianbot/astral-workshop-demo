@@ -85,8 +85,8 @@ export const catalog = Object.freeze({
       "bestStarsTitlePlain": "最高 {n}星",
       "unclearedAlt": "未クリア",
       "actionsAria": "操作",
-      "kbLegend": "矢印 / WASD 移動 · Z 戻す · R長押し リセット · H ヒント · Space 待機 · E 鏡 · M 消音",
-      "kbLegendSwap": "矢印 / WASD 移動 · Tab 灯を渡す · Z 戻す · R長押し リセット · H ヒント · Space 待機 · E 鏡 · M 消音",
+      "kbLegend": "矢印 / WASD 移動 · Z 戻す · R長押し リセット · H ヒント · Space 待機 · E 鏡を呼ぶ · M 消音",
+      "kbLegendSwap": "矢印 / WASD 移動 · Tab 灯を渡す · Z 戻す · R長押し リセット · H ヒント · Space 待機 · E 鏡を呼ぶ · M 消音",
       "resetShort": "長押しでこの面をやり直す"
     },
     "win": {
@@ -100,13 +100,26 @@ export const catalog = Object.freeze({
       "share": "記録カードを書き出す",
       "replay": "星の軌跡を再生",
       "next": "次のステージへ",
+      "dailyBack": "今日の星盤に戻る",
       "backChart": "星図に戻る",
       "starsAria": "獲得した星",
       "dailyLine": "今日の星盤クリア · {stars} · {date}",
+      "dailyLineFirst": "今日の星盤クリア · 初回 {stars} · {steps}手 · {date} UTC",
       "customLine": "自作クリア · {stars}",
       "hintedLine": "ヒントクリア · {stars} · 星図に柔星",
       "soloLine": "単独クリア · {stars} · 星図に金星",
-      "stepsPlaceholder": "手数 —"
+      "stepsPlaceholder": "手数 —",
+      "sectorNorth": "北の星域",
+      "sectorEast": "東の星域",
+      "sectorSouth": "南の星域",
+      "sectorWest": "西の星域",
+      "sectorSeam": "星図の継ぎ目",
+      "sectorHidden": "秘密の星",
+      "sectorProgress": "{sector}の進捗 {done}/{total} · あと{remaining}ステージでこの星域クリア",
+      "sectorDoneNext": "{sector}の{total}ステージをすべてクリア · {next}へ",
+      "sectorDone": "{sector}の{total}ステージをすべてクリア",
+      "dailyHook": "今日の星盤 · ヒント券+1",
+      "dailyHookPlain": "今日の星盤"
     },
     "replay": {
       "title": "星の軌跡の再生",
@@ -123,7 +136,8 @@ export const catalog = Object.freeze({
       "tier1": "仕掛けのヒント",
       "tier2": "道すじのヒント",
       "tier3": "次の一手",
-      "tier3Rewarded": "次の一手（短い広告を見て解放）",
+      "tier3Rewarded": "広告を見る · 次の一手",
+      "tier3Token": "ヒント券を1枚使う · 次の一手（{n}/3）",
       "badge1": "一",
       "badge2": "二",
       "badge3": "三",
@@ -234,6 +248,11 @@ export const catalog = Object.freeze({
       "streak": "現在の連続クリア：{current}日 · 最長：{best}日",
       "play": "今日の問題に挑む",
       "share": "今日の記録カードを書き出す",
+      "copy": "今日の記録をコピー",
+      "copyText": "星めぐりの天文工房 · 今日の星盤 {date}（UTC） · {stars} · 初回クリア {steps}手 · 連続 {streak}日",
+      "copied": "今日の記録をコピーしました。",
+      "clearedMetaFirst": " · 初回クリア {stars} · {steps}手{opt}",
+      "entryDoneAria": "{label} · 今日はクリア済み",
       "prevMonth": "前の月",
       "nextMonth": "次の月",
       "weekdays": [
@@ -255,9 +274,22 @@ export const catalog = Object.freeze({
       "clearedMeta": " · {steps}手でクリア{opt}",
       "optimalMark": "（最短）",
       "unclearedMeta": " · まだ未打刻",
+      "tier": {
+        "basic": "やさしい",
+        "standard": "ふつう",
+        "challenge": "チャレンジ"
+      },
+      "hardHint": "今日は少し手ごわい問題です。行き詰まったら、いつでもヒントを使えます。",
+      "tokenBalance": "ヒント券 {n}/3",
+      "tokenGranted": "ヒント券 +1 · {n}/3",
+      "tokenFull": "ヒント券は満タン · 3/3",
+      "sealBalance": "星図のしるし {n}/3",
+      "sealGranted": "星図のしるし +1 · {n}/3",
+      "sealFull": "星図のしるしは満タン · 3/3",
       "cellDone": " · 打刻済",
       "cellMiss": " · 未打刻",
       "domainDated": "今日の星盤 · {date}",
+      "utcMark": "UTC",
       "streakPlaceholder": "連勝 — · 最長 —",
       "wd0": "日",
       "wd1": "月",
@@ -490,7 +522,7 @@ export const catalog = Object.freeze({
       "north_01_desktop": "矢印キー / WASD（またはマスをクリック）で移動 · Z で戻す · R長押しでリセット · H でヒント。目の前の星箱を押しのけて、自分で灯台に乗ろう。",
       "north_03": "箱の前に立ち、箱に背を向けて、箱から離れる向きに一歩進むと牽けるよ。",
       "north_04": "遠回りはいらないよ。隣の星箱に歩み寄れば、入れ替わるよ。",
-      "east_01": "鏡のボタンをタップするか、Eキーかスペースキーで鏡を試してみよう。",
+      "east_01": "「鏡を呼ぶ」をタップするか、Eキーかスペースキーで鏡を試してみよう。",
       "south_01": "水面の矢印は流れの向き。葉の舟は流れに乗って漂うよ。",
       "west_01": "プリズムを調整し、光束で受信器を点灯",
       "hxm_01": "継ぎ目を越えると両域のルールが同時に効く"
@@ -500,6 +532,7 @@ export const catalog = Object.freeze({
       "desktop": "矢印キー / WASD（またはマスをクリック）で移動、Zで戻す、R長押しでリセット、Hでヒント。目の前の星箱を押しのけて、自分で灯台に乗ろう。",
       "north03Pull": "まずは押せません。箱の前に立ち、箱に背を向けて、箱から離れる向きに一歩進むと引けます。矢印キーか WASD でも同じです。",
       "north03PullTouch": "まずは押せません。箱の前に立ち、箱に背を向けて、箱から離れる向きに滑って一歩進むと引けます。",
+      "swipeTapHint": "盤面を指でなぞって移動",
       "dismiss": "わかった"
     },
     "save": {
@@ -942,7 +975,7 @@ export const catalog = Object.freeze({
     },
     "staged": {
       "north_05": {
-        "s1": "灯の渡し方は力で分かれるよ。押すのはアチェン、引くのはスーリン。先に、引ける子へ灯を渡そう。",
+        "s1": "灯の渡し方は力で分かれるよ。押すのはアチェン、引くのはスーリン。先に、引ける子へ灯を渡そう。最初はアチェンが北へ動いて通り道をあけてから、スーリンに灯を渡そう。",
         "s2": "スーリンは、押しても出ない狭い口の星箱を鈴で引き出して、南の灯台をあけよう。",
         "s3": "引き出せたら灯をアチェンに戻して、ひと区間押す。最後はまたスーリン。彼女が締めて、二人で灯台に立とう。"
       },
@@ -953,14 +986,14 @@ export const catalog = Object.freeze({
       },
       "north_08": {
         "s1": "灯はアチェン、ニィ、シャオマンの順に回るよ。押せるのはアチェンとシャオマン。まばたきはニィだけ。",
-        "s2": "アチェンが先に、北の一列の星箱を押し出そう。",
+        "s2": "アチェンが先に、北の一列の星箱を押し出そう。北の二つの箱を東の端まで押し切らないでね。ひとつが北の灯台に乗ってしまうよ。",
         "s3": "灯をニィへ。角に挟まった箱を、押せるマスへ入れ替えよう。",
         "s4": "次はシャオマンが残りの星箱を押し、最後に灯をアチェンへ戻す。三人で東の灯台に立とう。"
       },
       "north_09": {
         "s1": "灯はアチェン、ニィ、スーリンの順に回るよ。押すのはアチェン、まばたきはニィ、引くのはスーリン。",
-        "s2": "最初はニィに灯を渡して、北に並んだ星箱を入れ替える。それからスーリンが、南の行き止まりの箱を引き出そう。",
-        "s3": "箱が緩んだら灯をアチェンに戻し、南の三つの灯台へ一列を押す。押して止まったら、また人を替えよう。",
+        "s2": "最初はニィに灯を渡して、南側へ回り込み、スーリンと場所を入れ替えよう。それからスーリンに灯を渡し、南の行き止まりの箱を西へ引き出そう。北に並んだ二つの星箱はそのままでいいよ。",
+        "s3": "箱を引き出せたら、灯を順番に渡しながら、アチェン、ニィ、スーリンがそれぞれ縦の通路を南へ進み、南の三つの灯台にひとりずつ立とう。星箱を灯台に押す必要はないよ。",
         "s4": "灯を渡すたびに、今の子だけが届く灯台へ立つ。三人が揃って完成だよ。"
       },
       "east_17": {
@@ -999,7 +1032,7 @@ export const catalog = Object.freeze({
       },
       "fusion_m2_09": {
         "s1": "潮を待つ区間。まず荷舟へ。この潮は長めだよ。対岸に着くまで乗って、途中で降りないで。",
-        "s2": "着いたら引く区間。灯台に乗っている星箱の外側に立ち、鈴で下ろそう。",
+        "s2": "着いたら引く区間。灯台に乗っている星箱のすぐ下に立ち、鈴で下ろそう。",
         "s3": "灯台があいたら、自分でその上に立とう。"
       }
     },
@@ -1047,7 +1080,7 @@ export const catalog = Object.freeze({
     "west_01": "黄色い太陽が扉を開く",
     "west_03": "橙の光のなかなら水を越える",
     "west_05": "灯を渡して、同じ光を二人で",
-    "hxm_01": "鏡を渡って、折り目の向こうを引く",
+    "hxm_01": "先に引き寄せて、それから鏡を渡ろう",
     "fusion_m2_01": "潮で岸へ、それから星箱をどける",
     "fusion_m2_03": "映るマスまで流れて、ひと声"
   },
@@ -1068,7 +1101,7 @@ export const catalog = Object.freeze({
     "north_03": {
       "title": "背中で鳴る鈴",
       "speaker": "スーリン",
-      "whisper": "この子は押しても動かないの。箱の前に立ち、箱に背を向けて、箱から離れる向きに滑って一歩進むと引けるよ。盤面を指でなぞって歩こう。上は北、下は南、左は西、右は東。軽くタップしたり、ごく短いドラッグでは動かないよ。",
+      "whisper": "この子は押しても動かないの。箱の前に立ち、箱に背を向けて、箱から離れる向きに滑って一歩進むと引けるよ。",
       "whisperDesktop": "この子は押しても動かないの。箱の前に立ち、箱に背を向けて、箱から離れる向きに一歩進むと引けるよ。矢印キーか WASD でも同じだよ。",
       "speakerId": "suling"
     },
@@ -1115,7 +1148,7 @@ export const catalog = Object.freeze({
     "east_01": {
       "title": "向こう岸への呼び声",
       "speaker": "アチェン",
-      "whisper": "鏡に向かってひと声かけてごらん。向こう岸まで渡れるよ。",
+      "whisper": "鏡から伸びた腕の上に立ってから「鏡を呼ぶ」を使うと、向こう岸へ渡れるよ。",
       "speakerId": "cheng"
     },
     "east_02": {
@@ -1133,7 +1166,7 @@ export const catalog = Object.freeze({
     "east_04": {
       "title": "岸を換える",
       "speaker": "アチェン",
-      "whisper": "鏡の腕に立ってひと声。人は岸を換えて、向こう岸に着くよ。",
+      "whisper": "鏡の腕に立ってひと声。人は岸を換えて、向こう岸に着くよ。この面では鏡を二回呼ぶよ。一回目のあとは歩いて移ろう。",
       "speakerId": "cheng"
     },
     "east_05": {
@@ -1163,19 +1196,19 @@ export const catalog = Object.freeze({
     "east_09": {
       "title": "廊下のすきま",
       "speaker": "スーリン",
-      "whisper": "長い廊下に柱が一本。井戸に落ちる位置まで、鏡を押して合わせよう。",
+      "whisper": "長い廊下に仕切りがひとつ。下の灯台の真上の列まで鏡を押し、戻って鏡の腕に立ち、鏡を呼ぼう。",
       "speakerId": "suling"
     },
     "east_10": {
       "title": "脇廊下の井戸",
       "speaker": "スーリン",
-      "whisper": "脇のすきまを回り込み、深い井戸へ届く位置まで鏡を押そう。",
+      "whisper": "下の灯台の真上の列まで鏡を押し、戻って鏡の腕に立ち、鏡を呼ぶと、下の灯台に降りられるよ。",
       "speakerId": "suling"
     },
     "east_11": {
       "title": "鏡の三歩",
       "speaker": "ニィ",
-      "whisper": "鏡をあと二マス押してみて。それに合わせて、向こう岸の灯台への道も変わるよ。",
+      "whisper": "下の灯台の真上の列まで鏡を押し、戻って鏡の腕に立ち、鏡を呼ぼう。",
       "speakerId": "ni"
     },
     "east_12": {
@@ -1211,7 +1244,7 @@ export const catalog = Object.freeze({
     "east_17": {
       "title": "井戸の星箱",
       "speaker": "アチェン",
-      "whisper": "灯台に星箱がのっている。鏡を灯台が見えるところまで押せば、ひと声で入れ替われるよ。",
+      "whisper": "灯台に星箱がのっている。鏡の腕がその星箱を見られるところまで鏡を押せば、ひと声で入れ替われるよ。",
       "speakerId": "cheng"
     },
     "east_18": {
@@ -1223,7 +1256,7 @@ export const catalog = Object.freeze({
     "hxm_01": {
       "title": "折り目の向こうへ鈴の糸",
       "speaker": "スーリン",
-      "whisper": "星箱は折り目の向こうよ。先に鏡をくぐってから、そっと引いてあげてね。",
+      "whisper": "星箱は折り目の向こうよ。先にそっと引き寄せてから、鏡をくぐって向こうへ行きましょう。",
       "speakerId": "suling"
     },
     "hxm_02": {
@@ -1254,7 +1287,7 @@ export const catalog = Object.freeze({
     "hxm_06": {
       "title": "南のマスから鈴を鳴らして",
       "speaker": "スーリン",
-      "whisper": "まず南のあのマスからね。折り目の向こうの星箱も、私の鈴なら引き寄せられるわ。",
+      "whisper": "まず北へ、上の列に上がってね。折り目の向こうの星箱も、私の鈴なら引き寄せられるわ。",
       "speakerId": "suling"
     },
     "hxm_07": {
@@ -1278,8 +1311,8 @@ export const catalog = Object.freeze({
     "hxm_10": {
       "title": "見開きのふたつの灯",
       "speaker": "アチェン",
-      "whisper": "ふたりに、ふたつの灯。折り目のこちらも向こうも、それぞれの場所に帰ろう。下の「灯を渡す」をタップして。",
-      "whisperDesktop": "ふたりに、ふたつの灯。折り目のこちらも向こうも、それぞれの場所に帰ろう。Tab で灯を渡して。",
+      "whisper": "ふたりに、ふたつの灯。折り目の向こうの頁で、ふたつの灯をそれぞれの場所へ帰そう。下の「灯を渡す」をタップして。",
+      "whisperDesktop": "ふたりに、ふたつの灯。折り目の向こうの頁で、ふたつの灯をそれぞれの場所へ帰そう。Tab で灯を渡して。",
       "speakerId": "cheng"
     },
     "hxm_11": {
@@ -1328,13 +1361,13 @@ export const catalog = Object.freeze({
     "south_07": {
       "title": "ふたつの萍で岸へ",
       "speaker": "スーリン",
-      "whisper": "浮き草がふたつ、交代で運んでくれる。東の灯台のマスまで待とう。",
+      "whisper": "浮き草がふたつ、交代で運んでくれる。東の岸まで来たら、灯台のマスに乗ろう。",
       "speakerId": "suling"
     },
     "south_08": {
       "title": "長潮のひと拍",
       "speaker": "アチェン",
-      "whisper": "この水路では、もう何拍か待とう。早く降りすぎず、岸を通り過ぎないように。",
+      "whisper": "この水路では、長く待たなくていいよ。岸に上がったら北の岸に沿って東へ進み、灯台を通り過ぎないように。",
       "speakerId": "cheng"
     },
     "south_09": {
@@ -1432,7 +1465,7 @@ export const catalog = Object.freeze({
     "west_10": {
       "title": "二連跳躍の門",
       "speaker": "アズミ",
-      "whisper": "水路をふたつ跳び、黄日で門を開けてから灯台へ。",
+      "whisper": "水路をふたつ跳び、虹の門をくぐってから灯台へ。",
       "speakerId": "cheng"
     },
     "west_11": {
@@ -1506,7 +1539,7 @@ export const catalog = Object.freeze({
     "fusion_m2_08": {
       "title": "深井戸に跳ねる橙",
       "speaker": "アチェン",
-      "whisper": "細い廊下の星箱を先にどけよう。そうすれば橙の光も道を見つけられるよ。",
+      "whisper": "橙の光のそばまで回り込んで、その光を借りて星の水路を越え、灯台へ歩いていこう。",
       "speakerId": "cheng"
     },
     "fusion_m2_09": {
@@ -1584,7 +1617,7 @@ export const catalog = Object.freeze({
     "hidden_07": {
       "title": "灯台の上のふたつの箱",
       "speaker": "アチェン",
-      "whisper": "灯台に星箱がふたつのっているね。岸に上がったら、まとめていっしょに押しのけよう。",
+      "whisper": "灯台の上と、そのとなりに星箱がひとつずつあるね。岸に上がったら、まとめていっしょに押しのけよう。",
       "speakerId": "cheng"
     },
     "hidden_08": {
@@ -1632,7 +1665,7 @@ export const catalog = Object.freeze({
     "hidden_15": {
       "title": "もうひとつ先の岸",
       "speaker": "アチェン",
-      "whisper": "水路がまた少し長くなったね。岸に上がって、灯台をふさいでいる星箱をどけよう。",
+      "whisper": "水路がまた少し長くなったね。岸に上がったら、北の岸に沿って東へ進み、灯台に立とう。",
       "speakerId": "cheng"
     },
     "hidden_16": {

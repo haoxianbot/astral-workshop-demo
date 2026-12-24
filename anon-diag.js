@@ -82,8 +82,58 @@ export const AnonDiag = (() => {
     return out;
   }
 
+  // I22 F-ITCHM-05: summary text per locale. zh-CN keeps the original wording byte-for-byte;
+  // locales without an entry fall back to zh-CN (unchanged behaviour).
+  const SUMMARY_TEXT = {
+    "zh-CN": {
+      header: "失序的天文工坊 · 匿名卡关/步数摘要",
+      compliance: "（完全匿名 · 仅在你主动点击复制时生成 · 不自动上传）",
+      version: "版本",
+      platform: "平台",
+      viewport: "视口类别",
+      cleared: "已通关",
+      notCleared: "未通关",
+      levelLine: (id, status, mode, best, stars, hints) =>
+        id + ": " + status + " · 模式=" + mode + " · 最优步=" + best + " · 星=" + stars + " · 提示峰值=" + hints,
+      total: (c, n, solo, hinted) => "通关合计 " + c + "/" + n + "（独立 " + solo + " · 提示通关 " + hinted + "）",
+      domain: (d, c, n, solo, hinted) => "分域 " + d + ": " + c + "/" + n + "（独立 " + solo + " · 提示 " + hinted + "）",
+      stuck: "卡关/死局提示次数",
+      resets: "重置次数",
+      hintOpens: "提示面板打开次数",
+      footer: "本摘要不含设备标识、网络地址、姓名、账号、浏览凭证或定位信息。",
+      anonymousMarker: "完全匿名",
+      noUploadMarker: "不自动上传",
+    },
+    en: {
+      header: "Astral Workshop · Anonymous move and dead-end summary",
+      compliance: "(Fully anonymous · Created only when you choose Copy · Never uploaded automatically)",
+      version: "Version",
+      platform: "Platform",
+      viewport: "Viewport class",
+      cleared: "cleared",
+      notCleared: "not cleared",
+      levelLine: (id, status, mode, best, stars, hints) =>
+        id + ": " + status + " · Mode=" + mode + " · Best moves=" + best + " · Stars=" + stars + " · Most hints used=" + hints,
+      total: (c, n, solo, hinted) => "Cleared total " + c + "/" + n + " (unaided " + solo + " · with hints " + hinted + ")",
+      domain: (d, c, n, solo, hinted) => "Realm " + d + ": " + c + "/" + n + " (unaided " + solo + " · with hints " + hinted + ")",
+      stuck: "Dead-end hints shown",
+      resets: "Resets",
+      hintOpens: "Hint panel opens",
+      footer: "No device identifiers, network addresses, names, accounts, browser credentials, or positioning data are included.",
+      anonymousMarker: "Fully anonymous",
+      noUploadMarker: "Never uploaded automatically",
+    },
+  };
+
+  function summaryText(locale) {
+    const id = String(locale || "");
+    if (id === "en" || id.toLowerCase().startsWith("en-")) return SUMMARY_TEXT.en;
+    return SUMMARY_TEXT["zh-CN"];
+  }
+
   function buildSummary(opts) {
     const o = opts || {};
+    const L = summaryText(o.locale);
     const progress = sanitizeProgress(o.progress);
     const levelIds = Array.isArray(o.levelIds) && o.levelIds.length
       ? o.levelIds.slice()
@@ -100,11 +150,11 @@ export const AnonDiag = (() => {
     let solo = 0;
     let hinted = 0;
     const lines = [];
-    lines.push("失序的天文工坊 · 匿名卡关/步数摘要");
-    lines.push("（完全匿名 · 仅在你主动点击复制时生成 · 不自动上传）");
-    lines.push(`版本 ${version}`);
-    lines.push(`平台 ${platform}`);
-    lines.push(`视口类别 ${vp}`);
+    lines.push(L.header);
+    lines.push(L.compliance);
+    lines.push(L.version + " " + version);
+    lines.push(L.platform + " " + platform);
+    lines.push(L.viewport + " " + vp);
     lines.push("---");
 
     const byDomain = {};
@@ -127,26 +177,26 @@ export const AnonDiag = (() => {
       }
       const best = e.bestSteps != null ? String(e.bestSteps) : "—";
       const stars = e.stars != null ? String(e.stars) : "—";
-      const mode = isCleared ? e.clearMode : "未通关";
+      const mode = isCleared ? e.clearMode : L.notCleared;
       const hints = e.hintsUsedMax | 0;
       lines.push(
-        `${id}: ${isCleared ? "已通关" : "未通关"} · 模式=${mode} · 最优步=${best} · 星=${stars} · 提示峰值=${hints}`
+        L.levelLine(id, isCleared ? L.cleared : L.notCleared, mode, best, stars, hints)
       );
     }
 
     lines.push("---");
-    lines.push(`通关合计 ${cleared}/${levelIds.length}（独立 ${solo} · 提示通关 ${hinted}）`);
+    lines.push(L.total(cleared, levelIds.length, solo, hinted));
     const domOrder = ["north", "east", "south", "west", "seam", "hidden"];
     for (const d of domOrder) {
       const b = byDomain[d];
       if (!b) continue;
-      lines.push(`分域 ${d}: ${b.cleared}/${b.total}（独立 ${b.solo} · 提示 ${b.hinted}）`);
+      lines.push(L.domain(d, b.cleared, b.total, b.solo, b.hinted));
     }
-    lines.push(`卡关/死局提示次数 ${stuckEvents}`);
-    lines.push(`重置次数 ${resets}`);
-    lines.push(`提示面板打开次数 ${hintOpens}`);
+    lines.push(L.stuck + " " + stuckEvents);
+    lines.push(L.resets + " " + resets);
+    lines.push(L.hintOpens + " " + hintOpens);
     lines.push("---");
-    lines.push("本摘要不含设备标识、网络地址、姓名、账号、浏览凭证或定位信息。");
+    lines.push(L.footer);
 
     return lines.join("\n");
   }
@@ -167,8 +217,10 @@ export const AnonDiag = (() => {
 
   function validateSummary(text) {
     const hits = containsForbidden(text);
-    const okHeader = String(text).indexOf("完全匿名") >= 0;
-    const okNoUpload = String(text).indexOf("不自动上传") >= 0;
+    const s = String(text);
+    const locales = Object.values(SUMMARY_TEXT);
+    const okHeader = locales.some((L) => s.indexOf(L.anonymousMarker) >= 0);
+    const okNoUpload = locales.some((L) => s.indexOf(L.noUploadMarker) >= 0);
     return {
       ok: hits.length === 0 && okHeader && okNoUpload,
       forbiddenHits: hits,

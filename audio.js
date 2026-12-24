@@ -51,6 +51,15 @@ export const AudioDirector = (() => {
   /** PR-D: constellation lighting harmony overlay asset stem. */
   const HARMONY_SFX = "sfx_constellation_harmony";
 
+  /** I36-01: per-SFX minimum trigger interval (ms) & polyphony cap. */
+  const SFX_MIN_INTERVAL_MS = {
+    sfx_invalid_red: 90,
+    sfx_undo: 70,
+  };
+  const SFX_MAX_POLYPHONY = 3;
+  /** I36-03: win star reveal chime frequencies (C6, E6, G6). */
+  const STAR_CHIME_FREQS = [1046.5, 1318.5, 1568.0];
+
   const systemSuspendReasons = new Set();
 
   const state = {
@@ -64,12 +73,17 @@ export const AudioDirector = (() => {
     ctx: null,
     buffers: null, // Map from AssetLoader
     masterGain: null,
+    limiter: null,
+    softClipper: null,
     bgmGain: null,
     sfxGain: null,
     activeBgm: null, // { source, gain, trackId }
     fading: null,
     stepAlt: 0,
     lastHarmonyAt: 0,
+    lastPlayAt: Object.create(null),
+    activeVoices: Object.create(null),
+    activeStarNodes: new Set(),
   };
 
   function clamp01(v) {
@@ -104,7 +118,8 @@ export const AudioDirector = (() => {
 
   function ensureGraph() {
     if (!state.ctx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
+      const win = typeof window !== "undefined" ? window : null;
+      const AC = win && (win.AudioContext || win.webkitAudioContext);
       if (!AC) return null;
       state.ctx = new AC();
     }
@@ -115,7 +130,20 @@ export const AudioDirector = (() => {
       state.sfxGain = ctx.createGain();
       state.bgmGain.connect(state.masterGain);
       state.sfxGain.connect(state.masterGain);
-      state.masterGain.connect(ctx.destination);
+      try {
+        const limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.value = -3;
+        limiter.knee.value = 0;
+        limiter.ratio.value = 20;
+        limiter.attack.value = 0.002;
+        limiter.release.value = 0.12;
+        state.limiter = limiter;
+        state.masterGain.connect(limiter);
+        limiter.connect(ctx.destination);
+      } catch (_) {
+        state.limiter = null;
+        state.masterGain.connect(ctx.destination);
+      }
       applyGains(true);
     }
     return state.ctx;
@@ -359,12 +387,25 @@ export const AudioDirector = (() => {
     syncUI();
   }
 
+  function nowPerfMs() {
+    return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
+  }
+
+  function resumeIfNeeded(ctx) {
+    if (ctx && ctx.state === "suspended" && typeof ctx.resume === "function") {
+      try {
+        const p = ctx.resume();
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      } catch (_) {}
+    }
+  }
+
   function chime(kind) {
     if (effectiveMuted() || state.sfxVolume <= 0.001) return;
     try {
       const ctx = ensureGraph();
       if (!ctx) return;
-      if (ctx.state === "suspended") ctx.resume();
+      resumeIfNeeded(ctx);
       const o = ctx.createOscillator();
       const g = ctx.createGain();
       o.type = "triangle";
@@ -372,26 +413,52 @@ export const AudioDirector = (() => {
       g.gain.value = 0.04 * state.sfxVolume;
       o.connect(g);
       g.connect(state.sfxGain || ctx.destination);
+      o.onended = () => {
+        try { o.disconnect(); } catch (_) {}
+        try { g.disconnect(); } catch (_) {}
+      };
       o.start();
       g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
       o.stop(ctx.currentTime + 0.2);
     } catch (_) {}
   }
 
+  function retireVoice(voice, ctx) {
+    if (!voice) return;
+    try {
+      const now = ctx ? ctx.currentTime : 0;
+      if (voice.gain && voice.gain.gain) {
+        voice.gain.gain.cancelScheduledValues(now);
+        const cur = Math.max(0.0001, voice.gain.gain.value || 0.0001);
+        voice.gain.gain.setValueAtTime(cur, now);
+        voice.gain.gain.linearRampToValueAtTime(0.0001, now + 0.015);
+      }
+      if (voice.src) voice.src.stop(now + 0.016);
+    } catch (_) {
+      try { if (voice.src) voice.src.stop(); } catch (_) {}
+    }
+  }
+
   function play(name, fallbackKind, opts) {
     if (effectiveMuted() || state.sfxVolume <= 0.001) return false;
+    const minGap = SFX_MIN_INTERVAL_MS[name] || 0;
+    const nowMs = minGap > 0 ? nowPerfMs() : 0;
+    if (minGap > 0 && state.lastPlayAt[name] != null && nowMs - state.lastPlayAt[name] < minGap) {
+      return false;
+    }
     try {
       const ctx = ensureGraph();
       if (!ctx) {
-        chime(fallbackKind || "ok");
+        if (minGap === 0) chime(fallbackKind || "ok");
         return false;
       }
-      if (ctx.state === "suspended") ctx.resume();
+      resumeIfNeeded(ctx);
       const buf = getBuffer(name);
       if (!buf) {
-        chime(fallbackKind || "ok");
+        if (minGap === 0) chime(fallbackKind || "ok");
         return false;
       }
+      if (minGap > 0) state.lastPlayAt[name] = nowMs;
       const src = ctx.createBufferSource();
       const g = ctx.createGain();
       let rate = 1;
@@ -416,11 +483,175 @@ export const AudioDirector = (() => {
       }
       src.connect(g);
       g.connect(state.sfxGain || ctx.destination);
-      src.start();
+
+      let voice = null;
+      let voiceList = null;
+      if (minGap > 0) {
+        voiceList = state.activeVoices[name];
+        if (!voiceList) voiceList = state.activeVoices[name] = [];
+        while (voiceList.length >= SFX_MAX_POLYPHONY) {
+          retireVoice(voiceList.shift(), ctx);
+        }
+        voice = { src, gain: g };
+        voiceList.push(voice);
+      }
+
+      const cleanup = () => {
+        if (voiceList && voice) {
+          const idx = voiceList.indexOf(voice);
+          if (idx >= 0) voiceList.splice(idx, 1);
+        }
+        try { src.disconnect(); } catch (_) {}
+        try { g.disconnect(); } catch (_) {}
+      };
+      src.onended = cleanup;
+
+      try {
+        src.start();
+      } catch (err) {
+        cleanup();
+        throw err;
+      }
       return true;
     } catch (_) {
-      chime(fallbackKind || "ok");
+      if (minGap === 0) chime(fallbackKind || "ok");
       return false;
+    }
+  }
+
+  /**
+   * I36-02: descending two-tone triangle cue when a goal lamp turns off mid-level.
+   * B5 (987.8 Hz) -> E5 (659.3 Hz), 60 ms apart, 4 ms attack, 160 ms exponential decay, gain 0.06.
+   */
+  function playGoalOff() {
+    if (effectiveMuted() || state.sfxVolume <= 0.001) return false;
+    try {
+      const ctx = ensureGraph();
+      if (!ctx) return false;
+      resumeIfNeeded(ctx);
+      const t0 = ctx.currentTime;
+      const notes = [987.8, 659.3];
+      for (let i = 0; i < notes.length; i++) {
+        const start = t0 + i * 0.06;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(notes[i], start);
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.linearRampToValueAtTime(0.06, start + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001, start + 0.004 + 0.16);
+        osc.connect(g);
+        g.connect(state.sfxGain || ctx.destination);
+        osc.onended = () => {
+          try { osc.disconnect(); } catch (_) {}
+          try { g.disconnect(); } catch (_) {}
+        };
+        osc.start(start);
+        osc.stop(start + 0.004 + 0.17);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /**
+   * I36-03: daily reward granted cue (seal thump + C6/G6 twin chime).
+   * Low thump: sine 180 -> 90 Hz over 90 ms (gain 0.12);
+   * Twin chime: C6 1046.5 Hz & G6 1568.0 Hz, 70 ms apart, 3 ms attack, 300 ms decay (gain 0.07).
+   */
+  function playDailyRewardSeal() {
+    if (effectiveMuted() || state.sfxVolume <= 0.001) return false;
+    try {
+      const ctx = ensureGraph();
+      if (!ctx) return false;
+      resumeIfNeeded(ctx);
+      const t0 = ctx.currentTime;
+      const thumpOsc = ctx.createOscillator();
+      const thumpGain = ctx.createGain();
+      thumpOsc.type = "sine";
+      thumpOsc.frequency.setValueAtTime(180, t0);
+      thumpOsc.frequency.exponentialRampToValueAtTime(90, t0 + 0.09);
+      thumpGain.gain.setValueAtTime(0.0001, t0);
+      thumpGain.gain.linearRampToValueAtTime(0.12, t0 + 0.003);
+      thumpGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.095);
+      thumpOsc.connect(thumpGain);
+      thumpGain.connect(state.sfxGain || ctx.destination);
+      thumpOsc.onended = () => {
+        try { thumpOsc.disconnect(); } catch (_) {}
+        try { thumpGain.disconnect(); } catch (_) {}
+      };
+      thumpOsc.start(t0);
+      thumpOsc.stop(t0 + 0.105);
+
+      const chimes = [1046.5, 1568.0];
+      for (let i = 0; i < chimes.length; i++) {
+        const start = t0 + 0.09 + i * 0.07;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(chimes[i], start);
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.linearRampToValueAtTime(0.07, start + 0.003);
+        g.gain.exponentialRampToValueAtTime(0.0001, start + 0.003 + 0.3);
+        osc.connect(g);
+        g.connect(state.sfxGain || ctx.destination);
+        osc.onended = () => {
+          try { osc.disconnect(); } catch (_) {}
+          try { g.disconnect(); } catch (_) {}
+        };
+        osc.start(start);
+        osc.stop(start + 0.003 + 0.31);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /**
+   * I36-03: single win-star chime (index 0=C6, 1=E6, 2=G6).
+   * Tracked in activeStarNodes so cancelStarChimes() stops and disconnects cleanly.
+   */
+  function playStarChime(starIndex) {
+    if (effectiveMuted() || state.sfxVolume <= 0.001) return false;
+    const freq = STAR_CHIME_FREQS[starIndex | 0];
+    if (!freq) return false;
+    try {
+      const ctx = ensureGraph();
+      if (!ctx) return false;
+      resumeIfNeeded(ctx);
+      const t0 = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.06, t0 + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.003 + 0.26);
+      osc.connect(g);
+      g.connect(state.sfxGain || ctx.destination);
+      const entry = { osc, gain: g };
+      state.activeStarNodes.add(entry);
+      osc.onended = () => {
+        state.activeStarNodes.delete(entry);
+        try { osc.disconnect(); } catch (_) {}
+        try { g.disconnect(); } catch (_) {}
+      };
+      osc.start(t0);
+      osc.stop(t0 + 0.003 + 0.27);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function cancelStarChimes() {
+    for (const entry of Array.from(state.activeStarNodes)) {
+      state.activeStarNodes.delete(entry);
+      try { entry.osc.stop(); } catch (_) {}
+      try { entry.osc.disconnect(); } catch (_) {}
+      try { entry.gain.disconnect(); } catch (_) {}
     }
   }
 
@@ -574,6 +805,9 @@ export const AudioDirector = (() => {
     BGM_VOL_KEY,
     SFX_VOL_KEY,
     HARMONY_SFX,
+    SFX_MIN_INTERVAL_MS,
+    SFX_MAX_POLYPHONY,
+    STAR_CHIME_FREQS,
     TRACK_FILES,
     TRACK_LABELS,
     init,
@@ -604,7 +838,14 @@ export const AudioDirector = (() => {
     },
     play,
     playHarmonyOverlay,
+    playGoalOff,
+    playDailyRewardSeal,
+    playStarChime,
+    cancelStarChimes,
     chime,
+    get limiter() {
+      return state.limiter;
+    },
     setScene,
     sceneFromWorld,
     crossfadeTo,

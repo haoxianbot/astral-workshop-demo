@@ -410,8 +410,27 @@ export function createJuice() {
           ellipse(ctx, ax + (bx - ax) * t, ay + (by - ay) * t, cell * 0.21, cell * 0.31, JADE);
         }
       } else if (type === "goal") {
-        drawRipple(ctx, bx, by, cell * (0.18 + 0.48 * u), 1 - u);
+        const r = cell * (0.18 + 0.70 * u);
+        drawRipple(ctx, bx, by, r, 1 - u);
+        ctx.save();
+        ctx.globalAlpha = (1 - u) * 0.9;
+        ctx.strokeStyle = PALE;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, r, r * 0.44, 0, 0, TAU);
+        ctx.stroke();
+        ctx.restore();
         twinkle(ctx, bx, by - cell * 0.25, cell * 0.16 * (1 - u), PALE);
+      } else if (type === "goalOff") {
+        const r = cell * (0.55 - 0.40 * u);
+        ctx.save();
+        ctx.globalAlpha = (1 - u) * 0.85;
+        ctx.strokeStyle = "#8EC9C6";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, r, r * 0.44, 0, 0, TAU);
+        ctx.stroke();
+        ctx.restore();
       } else if (type === "win") {
         for (let wave = 0; wave < WIN_BURST_WAVES; wave++) {
           const t = (u - wave * 0.2) / 0.6;

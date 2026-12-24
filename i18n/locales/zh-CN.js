@@ -85,8 +85,8 @@ export const catalog = Object.freeze({
       "bestStarsTitlePlain": "最佳 {n} 星",
       "unclearedAlt": "尚未通关",
       "actionsAria": "操作",
-      "kbLegend": "方向键 / WASD 移动 · Z 撤销 · 长按 R 重置 · H 提示 · 空格 等潮 · E 镜面 · M 静音",
-      "kbLegendSwap": "方向键 / WASD 移动 · Tab 交灯 · Z 撤销 · 长按 R 重置 · H 提示 · 空格 等潮 · E 镜面 · M 静音",
+      "kbLegend": "方向键 / WASD 移动 · Z 撤销 · 长按 R 重置 · H 提示 · 空格 等潮 · E 唤镜 · M 静音",
+      "kbLegendSwap": "方向键 / WASD 移动 · Tab 交灯 · Z 撤销 · 长按 R 重置 · H 提示 · 空格 等潮 · E 唤镜 · M 静音",
       "resetShort": "长按重置本关"
     },
     "win": {
@@ -100,13 +100,26 @@ export const catalog = Object.freeze({
       "share": "导出战绩卡",
       "replay": "星轨回放",
       "next": "下一关",
+      "dailyBack": "回到每日星盘",
       "backChart": "返回星图",
       "starsAria": "通关星级",
       "dailyLine": "每日星盘通关 · {stars} · {date}",
+      "dailyLineFirst": "每日星盘通关 · 首通 {stars} · {steps} 步 · {date} UTC",
       "customLine": "自制关卡通过 · {stars}",
       "hintedLine": "提示通关 · {stars} · 星图记一枚柔星",
       "soloLine": "独立通关 · {stars} · 星图点亮金星",
-      "stepsPlaceholder": "步数 —"
+      "stepsPlaceholder": "步数 —",
+      "sectorNorth": "北星域",
+      "sectorEast": "东星域",
+      "sectorSouth": "南星域",
+      "sectorWest": "西星域",
+      "sectorSeam": "星图接缝",
+      "sectorHidden": "秘星星域",
+      "sectorProgress": "{sector}进度 {done}/{total} · 再通关 {remaining} 关完成本星域",
+      "sectorDoneNext": "{sector} {total} 关已全部通关 · 前往{next}",
+      "sectorDone": "{sector} {total} 关已全部通关",
+      "dailyHook": "今日星图 · 赢提示券",
+      "dailyHookPlain": "今日星图"
     },
     "replay": {
       "title": "星轨回放",
@@ -123,7 +136,8 @@ export const catalog = Object.freeze({
       "tier1": "机制启发",
       "tier2": "阶段思路",
       "tier3": "单步指引",
-      "tier3Rewarded": "单步指引（观看短广告解锁）",
+      "tier3Rewarded": "看广告 · 单步指引",
+      "tier3Token": "用 1 枚提示券 · 单步指引（{n}/3）",
       "badge1": "一",
       "badge2": "二",
       "badge3": "三",
@@ -234,6 +248,11 @@ export const catalog = Object.freeze({
       "streak": "当前连胜 {current} 天 · 最长 {best} 天",
       "play": "开始今日挑战",
       "share": "导出今日战绩卡",
+      "copy": "复制今日战绩",
+      "copyText": "失序的天文工坊 · 每日星盘 {date}（UTC） · {stars} · 首通 {steps} 步 · 连胜 {streak} 天",
+      "copied": "今日战绩已复制",
+      "clearedMetaFirst": " · 首通 {stars} · {steps} 步{opt}",
+      "entryDoneAria": "{label} · 今日已完成",
       "prevMonth": "上月",
       "nextMonth": "下月",
       "weekdays": [
@@ -255,9 +274,22 @@ export const catalog = Object.freeze({
       "clearedMeta": " · 已通关 {steps} 步{opt}",
       "optimalMark": "（最优）",
       "unclearedMeta": " · 尚未打卡",
+      "tier": {
+        "basic": "基础",
+        "standard": "进阶",
+        "challenge": "挑战"
+      },
+      "hardHint": "今天这关偏难，卡住时随时可以用提示。",
+      "tokenBalance": "提示券 {n}/3",
+      "tokenGranted": "提示券 +1 · {n}/3",
+      "tokenFull": "提示券已满 · 3/3",
+      "sealBalance": "星图印记 {n}/3",
+      "sealGranted": "星图印记 +1 · {n}/3",
+      "sealFull": "星图印记已满 · 3/3",
       "cellDone": " · 已打卡",
       "cellMiss": " · 未打卡",
       "domainDated": "每日星盘 · {date}",
+      "utcMark": "UTC",
       "streakPlaceholder": "连胜 — · 最长 —",
       "wd0": "日",
       "wd1": "一",
@@ -472,7 +504,7 @@ export const catalog = Object.freeze({
       "pull_blocked": "拉取受阻",
       "swap_blocked": "换位受阻",
       "mirror_target_blocked": "要去的那一格被挡住了",
-      "mirror_no_target": "立镜无目标",
+      "mirror_no_target": "你还没站在镜子的臂上",
       "no_active_hero": "无活动机偶",
       "invalid_input": "无效输入",
       "beam_dash_rejected": "光束冲刺受阻",
@@ -490,7 +522,7 @@ export const catalog = Object.freeze({
       "north_01_desktop": "用方向键 / WASD（或点击棋盘格子）移动 · Z 撤销 · 长按 R 重置 · H 打开提示。把眼前的星箱推开，自己站上灯台。",
       "north_03": "站到箱前、背对箱子，再朝离开箱子的方向走一步，即可牵回来。",
       "north_04": "别绕远路：走向旁边的星箱，就会和它换位。",
-      "east_01": "点「激活镜面」或按 E/空格试试镜面",
+      "east_01": "点「唤镜」或按 E/空格试试唤镜",
       "south_01": "水面箭标为流向，浮萍会顺流漂移",
       "west_01": "调整棱镜遮挡，引光束点亮接收器",
       "hxm_01": "跨越接缝时，两域规则同时生效"
@@ -500,6 +532,7 @@ export const catalog = Object.freeze({
       "desktop": "用方向键 / WASD（或直接点击棋盘）走一步，Z 撤销，长按 R 重置，H 打开提示。把眼前的星箱推开，自己站上灯台。",
       "north03Pull": "先推不动。站到箱前、背对箱子，再朝离开箱子的方向走一步即可牵拉。方向键或 WASD 同样生效。",
       "north03PullTouch": "先推不动。站到箱前、背对箱子，再朝离开箱子的方向滑动一步即可牵拉。",
+      "swipeTapHint": "在棋盘上滑动来移动",
       "dismiss": "知道了"
     },
     "save": {
@@ -942,7 +975,7 @@ export const catalog = Object.freeze({
     },
     "staged": {
       "north_05": {
-        "s1": "交灯分两段：推箱是阿澄，牵箱是素铃。先把灯交给牵得到的那一位。",
+        "s1": "交灯分两段：推箱是阿澄，牵箱是素铃。先把灯交给牵得到的那一位。开局先让阿澄向北让出通道，再交灯给素铃。",
         "s2": "素铃先把窄口里推不进去的星箱牵出来，给南边的灯台让路。",
         "s3": "牵开之后交回阿澄推一段；末段再把灯交给素铃，由她收束，两人再各自站上灯台。"
       },
@@ -953,14 +986,14 @@ export const catalog = Object.freeze({
       },
       "north_08": {
         "s1": "交灯按阿澄、霓儿、小满这个顺序轮流。阿澄和小满推箱，眨眼只有霓儿。",
-        "s2": "阿澄先把北面一列星箱顶开头。",
+        "s2": "阿澄先把北面一列星箱顶开头。北面两箱不要一路推到东头，否则会有一只压住北侧灯台。",
         "s3": "交给霓儿，把卡在墙角的箱子换到推得到的格子。",
         "s4": "再交给小满，由她把剩下的星箱顶到位，最后交回阿澄，三人各自站上东边的灯台。"
       },
       "north_09": {
         "s1": "交灯按阿澄、霓儿、素铃这个顺序轮流。推箱找阿澄，眨眼找霓儿，牵箱找素铃。",
-        "s2": "前段先把灯交给霓儿，换开北面并排的星箱，再交给素铃把南边死角里的箱子牵出来。",
-        "s3": "箱子松开后交回阿澄，把整列往南边三座灯台推；推到卡住就再换人。",
+        "s2": "前段先把灯交给霓儿，让她绕到南侧与素铃换位；再交给素铃，向西把南边死角里的箱子牵出来。北面并排的两只星箱不用动。",
+        "s3": "箱子牵开后，轮流交灯，让阿澄、霓儿和素铃各自沿竖井往南走，分别站上南边的三座灯台。不用把星箱推上灯台。",
         "s4": "每交一次灯，只让当前这个人去站她够得着的灯台。三个人都站上才算完成。"
       },
       "east_17": {
@@ -999,7 +1032,7 @@ export const catalog = Object.freeze({
       },
       "fusion_m2_09": {
         "s1": "等潮：先踏上荷舟。这段潮比较长，漂到对岸再下，不要在半途下水。",
-        "s2": "牵箱：上岸后走到占着灯台的星箱外侧，用铃把它牵下来。",
+        "s2": "牵箱：上岸后走到占着灯台的星箱正下方，用铃把它牵下来。",
         "s3": "灯台空出来，再自己站上去。"
       }
     },
@@ -1047,7 +1080,7 @@ export const catalog = Object.freeze({
     "west_01": "黄日照门，门就开了",
     "west_03": "橙光里可以越水",
     "west_05": "交灯让路，同光两跃",
-    "hxm_01": "过镜再牵回折痕",
+    "hxm_01": "先牵回，再过镜",
     "fusion_m2_01": "乘潮上岸，再请开星箱",
     "fusion_m2_03": "乘潮到格，再唤一声"
   },
@@ -1068,7 +1101,7 @@ export const catalog = Object.freeze({
     "north_03": {
       "title": "身后一铃",
       "speaker": "素铃",
-      "whisper": "它不肯被推。站到箱前、背对箱子，再朝离开箱子的方向滑动一步，即可牵回来。在棋盘上滑动来走：向上是北，向下是南，向左是西，向右是东；轻点或很短的拖动不会移动。",
+      "whisper": "它不肯被推。站到箱前、背对箱子，再朝离开箱子的方向滑动一步，即可牵回来。",
       "whisperDesktop": "它不肯被推。站到箱前、背对箱子，再朝离开箱子的方向走一步，即可牵回来。方向键或 WASD 同样生效。",
       "speakerId": "suling"
     },
@@ -1115,7 +1148,7 @@ export const catalog = Object.freeze({
     "east_01": {
       "title": "对岸请过",
       "speaker": "阿澄",
-      "whisper": "对着镜子唤一声，人会到对岸去。",
+      "whisper": "站在镜子伸出的臂上，再用「唤镜」，人会到对岸去。",
       "speakerId": "cheng"
     },
     "east_02": {
@@ -1133,7 +1166,7 @@ export const catalog = Object.freeze({
     "east_04": {
       "title": "换到对岸",
       "speaker": "阿澄",
-      "whisper": "站在镜臂上唤一声，人会换到对岸。镜子认的是落点。",
+      "whisper": "站在镜臂上唤一声，人会换到对岸。镜子认的是落点。这一关要唤两次镜，两次之间走过去。",
       "speakerId": "cheng"
     },
     "east_05": {
@@ -1163,19 +1196,19 @@ export const catalog = Object.freeze({
     "east_09": {
       "title": "廊中有隙",
       "speaker": "素铃",
-      "whisper": "长廊中间多了一道隔断。推着镜子，找准能落进井的那一格。",
+      "whisper": "长廊中间多了一道隔断。把镜子推到下方灯台正上方的那一列，退回来站上镜臂，再唤镜。",
       "speakerId": "suling"
     },
     "east_10": {
       "title": "侧廊深井",
       "speaker": "素铃",
-      "whisper": "先绕过侧廊的缺口，再把镜子推到能唤进深井的地方。",
+      "whisper": "把镜子推到下方灯台正上方的那一列，退回来站上镜臂，再唤镜，就能落到下面的灯台。",
       "speakerId": "suling"
     },
     "east_11": {
       "title": "三步移镜",
       "speaker": "霓儿",
-      "whisper": "多推两格。对岸的灯台，会跟着镜子一起认路。",
+      "whisper": "把镜子推到下方灯台正上方的那一列，退回来站上镜臂，再唤镜。",
       "speakerId": "ni"
     },
     "east_12": {
@@ -1223,7 +1256,7 @@ export const catalog = Object.freeze({
     "hxm_01": {
       "title": "折痕牵回",
       "speaker": "素铃",
-      "whisper": "箱子在折痕那一头。先过镜，再轻轻牵。",
+      "whisper": "箱子在折痕那一头。先轻轻牵回来，再借镜子过去。",
       "speakerId": "suling"
     },
     "hxm_02": {
@@ -1254,7 +1287,7 @@ export const catalog = Object.freeze({
     "hxm_06": {
       "title": "南格牵回",
       "speaker": "素铃",
-      "whisper": "先从南边那一格走起。折痕那头的箱子，铃能牵回来。",
+      "whisper": "先向北走上那一行。折痕那头的箱子，铃能牵回来。",
       "speakerId": "suling"
     },
     "hxm_07": {
@@ -1278,8 +1311,8 @@ export const catalog = Object.freeze({
     "hxm_10": {
       "title": "双灯折页",
       "speaker": "阿澄",
-      "whisper": "两个人、两盏灯。折痕这边和那边，都要归位。点下方「交灯」。",
-      "whisperDesktop": "两个人、两盏灯。折痕这边和那边，都要归位。按 Tab 交灯。",
+      "whisper": "两个人、两盏灯。折痕那一页上，两盏灯都要归位。点下方「交灯」。",
+      "whisperDesktop": "两个人、两盏灯。折痕那一页上，两盏灯都要归位。按 Tab 交灯。",
       "speakerId": "cheng"
     },
     "hxm_11": {
@@ -1328,13 +1361,13 @@ export const catalog = Object.freeze({
     "south_07": {
       "title": "双萍靠岸",
       "speaker": "素铃",
-      "whisper": "两片浮萍轮流接你。等到东岸灯台亮起的那一格。",
+      "whisper": "两片浮萍轮流接你。到了东岸，就踏上灯台那一格。",
       "speakerId": "suling"
     },
     "south_08": {
       "title": "长潮一拍",
       "speaker": "阿澄",
-      "whisper": "这一渠要多等几拍。别早下，也别漂过。",
+      "whisper": "这一渠不用多等。上岸后沿北岸向东走，别漂过灯台。",
       "speakerId": "cheng"
     },
     "south_09": {
@@ -1432,7 +1465,7 @@ export const catalog = Object.freeze({
     "west_10": {
       "title": "双跃启门",
       "speaker": "阿澄",
-      "whisper": "先连跳两条水，再借黄日照亮虹门，走到灯台。",
+      "whisper": "先连跳两条水，再穿过虹门，走到灯台。",
       "speakerId": "cheng"
     },
     "west_11": {
@@ -1506,7 +1539,7 @@ export const catalog = Object.freeze({
     "fusion_m2_08": {
       "title": "深井橙跃",
       "speaker": "阿澄",
-      "whisper": "窄廊里的箱子要先请开，橙光才会认路。",
+      "whisper": "绕到橙光这一侧，借橙光越过星渠，再走到灯台。",
       "speakerId": "cheng"
     },
     "fusion_m2_09": {
@@ -1584,7 +1617,7 @@ export const catalog = Object.freeze({
     "hidden_07": {
       "title": "双箱压灯",
       "speaker": "阿澄",
-      "whisper": "灯台被两只星箱压着。上岸后，一口气把它们一起推开。",
+      "whisper": "灯台上和它旁边各有一只星箱。上岸后，一口气把它们一起推开。",
       "speakerId": "cheng"
     },
     "hidden_08": {
@@ -1632,7 +1665,7 @@ export const catalog = Object.freeze({
     "hidden_15": {
       "title": "更远清槽",
       "speaker": "阿澄",
-      "whisper": "渠又长了一截。上岸，再请开灯台上的星箱。",
+      "whisper": "渠又长了一截。上岸后沿北岸向东，走到灯台上。",
       "speakerId": "cheng"
     },
     "hidden_16": {
