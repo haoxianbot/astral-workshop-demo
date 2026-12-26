@@ -6,6 +6,7 @@ import { catalog as zhCN } from "./i18n/locales/zh-CN.js";
 import { catalog as zhTW } from "./i18n/locales/zh-TW.js";
 import { catalog as en } from "./i18n/locales/en.js";
 import { catalog as ja } from "./i18n/locales/ja.js";
+import { safeLocalStorage } from "./safe-storage.js";
 
 export const LOCALE_IDS = Object.freeze(["zh-CN", "zh-TW", "en", "ja"]);
 export const DEFAULT_LOCALE = "zh-CN";
@@ -197,7 +198,7 @@ function createI18n() {
     const changed = normalized !== locale;
     locale = normalized;
     if (opts.persist !== false) {
-      persist(opts.storage ?? (typeof localStorage !== "undefined" ? localStorage : null));
+      persist(opts.storage ?? (safeLocalStorage()));
     }
     if (opts.applyDocument !== false) applyDocument(opts.document);
     if (changed || opts.force) {
@@ -209,7 +210,7 @@ function createI18n() {
   }
 
   function init(opts = {}) {
-    const storage = opts.storage ?? (typeof localStorage !== "undefined" ? localStorage : null);
+    const storage = opts.storage ?? (safeLocalStorage());
     const portalFlag = opts.portalMode ?? (
       typeof window !== "undefined" && !!window.__ASTRAL_PORTAL__ && window.__ASTRAL_PORTAL__ !== "none"
     );

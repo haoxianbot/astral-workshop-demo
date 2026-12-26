@@ -1,12 +1,12 @@
 /**
- * Wave 4 — Unified H5 Portal SDK adapter (none / poki / crazygames / itch / gamedistribution / gamepix / y8).
+ * Wave 4 — Unified H5 Portal SDK adapter (none / poki / crazygames / itch / gamedistribution / gamepix / y8 / gamemonetize / yandex).
  * Safe offline default ("none"): zero network calls, zero behavioral change for
  * TapTap / standalone / Capacitor builds.
  * In portal builds, bridges lifecycle, audio mute-on-ad, midgame breaks, and
  * rewarded hint breaks with strict Poki & CrazyGames QA invariants.
  */
 
-export const PORTAL_PLATFORMS = Object.freeze(["none", "poki", "crazygames", "itch", "gamedistribution", "gamepix", "y8"]);
+export const PORTAL_PLATFORMS = Object.freeze(["none", "poki", "crazygames", "itch", "gamedistribution", "gamepix", "y8", "gamemonetize", "yandex"]);
 export const DEFAULT_COMMERCIAL_COOLDOWN_MS = 180_000;
 export const DEFAULT_COMMERCIAL_MIN_CLEARS = 3;
 // GameDistribution only: earlier first mid-roll (2 clears, 75 s cooldown). Other portals keep the defaults.
@@ -37,10 +37,43 @@ export const Y8_AD_PLAY_TIMEOUT_MS = 120_000;
 export const Y8_REWARDED_PLAY_TIMEOUT_MS = 120_000;
 export const Y8_APP_ID_PLACEHOLDER = "Y8_APP_ID_PLACEHOLDER";
 export const Y8_GAME_ID_PLACEHOLDER = "Y8_GAME_ID_PLACEHOLDER";
+// GameMonetize HTML5 SDK (B-92): sdk.showBanner() requests an interstitial; the SDK then fires
+// SDK_OPTIONS.onEvent SDK_GAME_PAUSE (ad ready: pause + mute) and SDK_GAME_START (ad done: resume).
+// If neither SDK_GAME_PAUSE nor SDK_GAME_START arrives within this window (no fill / blocked / SDK
+// missing), the break is treated as "not started" and the game is released.
+export const GM_AD_START_WINDOW_MS = 4_500;
+// Once SDK_GAME_PAUSE arrived the ad is really playing; only this long upper bound releases a
+// started ad whose SDK_GAME_START never arrives.
+export const GM_AD_PLAY_TIMEOUT_MS = 120_000;
+export const GM_GAME_ID_PLACEHOLDER = "__GAMEMONETIZE_GAME_ID__";
+// Yandex Games SDK v2 (B-94b): /sdk.js (relative, served by the platform) exposes window.YaGames.
+// YaGames.init() bound: startup never waits longer than this for the SDK (missing / slow / blocked).
+export const YANDEX_INIT_TIMEOUT_MS = 3_000;
+// Upper bound for the first-paint hold installed by the yandex portal build (language known before paint).
+export const YANDEX_BOOT_HOLD_MAX_MS = 3_500;
+// Ads: if onOpen never arrives and nothing settled within this window (no fill / blocked), release.
+export const YANDEX_AD_START_WINDOW_MS = 4_500;
+// Once onOpen arrived the ad is really playing; only this long upper bound releases a never-closed ad.
+export const YANDEX_AD_PLAY_TIMEOUT_MS = 120_000;
+// Locale preference key shared with i18n.js (a saved value means the player chose a language manually).
+export const LOCALE_STORAGE_KEY = ["astral", "workshop", "locale", "v1"].join("_");
+
+/**
+ * Map a Yandex SDK language (ysdk.environment.i18n.lang, ISO 639-1) to a game locale.
+ * en -> en, zh* -> zh-CN, ja -> ja, everything else -> en.
+ */
+export function mapYandexLang(raw) {
+  const s = String(raw || "").trim().toLowerCase().replace(/_/g, "-");
+  if (!s) return "en";
+  if (s === "en" || s.startsWith("en-")) return "en";
+  if (s === "ja" || s.startsWith("ja-")) return "ja";
+  if (s === "zh" || s.startsWith("zh-")) return "zh-CN";
+  return "en";
+}
 
 function normalizePlatform(raw) {
   const s = String(raw || "").trim().toLowerCase();
-  if (s === "poki" || s === "crazygames" || s === "itch" || s === "gamedistribution" || s === "gamepix" || s === "y8") return s;
+  if (s === "poki" || s === "crazygames" || s === "itch" || s === "gamedistribution" || s === "gamepix" || s === "y8" || s === "gamemonetize" || s === "yandex") return s;
   return "none";
 }
 
@@ -120,7 +153,17 @@ export function createPortalSDK(opts = {}) {
 
   function hasAds() {
     const p = detectPlatform();
-    return p === "poki" || p === "crazygames" || p === "gamedistribution" || p === "gamepix" || p === "y8";
+    return p === "poki" || p === "crazygames" || p === "gamedistribution" || p === "gamepix" || p === "y8" || p === "gamemonetize" || p === "yandex";
+  }
+
+  /**
+   * Whether this portal can show a rewarded video (Tier 3 hint reward).
+   * GameMonetize has no official rewarded API (only sdk.showBanner interstitials) -> false.
+   */
+  function hasRewardedAd() {
+    const p = detectPlatform();
+    if (p === "gamemonetize") return false;
+    return hasAds();
   }
 
   function setAudioSuspended(on) {
@@ -762,6 +805,380 @@ export function createPortalSDK(opts = {}) {
     });
   }
 
+  // ---- GameMonetize HTML5 SDK (B-92) ----
+  // Events arrive via window.SDK_OPTIONS.onEvent, which the portal build defines in <head>
+  // before sdk.js. Events fired before this module / init are queued on
+  // window.__ASTRAL_GM_BRIDGE__.queue and drained when the bridge is attached.
+  const GM_SDK_HOST_PATH = "//api.gamemonetize.com/sdk.js";
+  let gmAudioSuspended = false; // whether we currently hold the "ad" audio suspend for GameMonetize
+  let gmPaused = false; // SDK_GAME_PAUSE seen, no matching SDK_GAME_START yet
+  let gmActiveAd = null; // the GameMonetize break currently awaited, or null
+  let gmAbandoned = false; // last break released by our timeout; ignore its late SDK_GAME_PAUSE
+
+  function setGmAudio(on) {
+    if (gmAudioSuspended === !!on) return;
+    gmAudioSuspended = !!on;
+    setAudioSuspended(!!on);
+  }
+
+  function handleGmEvent(ev) {
+    try {
+      if (detectPlatform() !== "gamemonetize") return;
+      const name = ev && typeof ev === "object" ? ev.name : ev;
+      if (name === "SDK_READY") {
+        sdkReady = true;
+      } else if (name === "SDK_GAME_PAUSE") {
+        // Late pause of a break we already released by timeout: do not freeze the game.
+        if (gmAbandoned && !gmActiveAd) {
+          gmAbandoned = false;
+          return;
+        }
+        // Idempotent: a repeated PAUSE never re-suspends.
+        if (!gmPaused) setGmAudio(true);
+        gmPaused = true;
+        if (gmActiveAd) gmActiveAd.onPause();
+      } else if (name === "SDK_GAME_START") {
+        const wasPaused = gmPaused;
+        gmPaused = false;
+        gmAbandoned = false;
+        if (gmActiveAd) gmActiveAd.onStart(wasPaused);
+        // While our break is awaited, its finally restores audio.
+        if (!adInFlight) setGmAudio(false);
+      } else if (name === "SDK_ERROR") {
+        if (gmActiveAd) gmActiveAd.finish("sdk_error");
+        gmPaused = false;
+        if (!adInFlight) setGmAudio(false);
+      }
+      // SDK_GDPR_TRACKING / SDK_GDPR_TARGETING / unknown events: no-op.
+    } catch (_) {}
+  }
+
+  function gmBridgeTarget() {
+    const w = getWin();
+    if (!w) return null;
+    try {
+      if (!w.__ASTRAL_GM_BRIDGE__ || typeof w.__ASTRAL_GM_BRIDGE__ !== "object") {
+        w.__ASTRAL_GM_BRIDGE__ = { queue: [], handler: null };
+      }
+      const b = w.__ASTRAL_GM_BRIDGE__;
+      if (!Array.isArray(b.queue)) b.queue = [];
+      return b;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function gmQueueEvent(w, ev) {
+    const b = gmBridgeTarget();
+    if (!b) return;
+    try {
+      if (typeof b.handler === "function") b.handler(ev);
+      else b.queue.push(ev);
+    } catch (_) {}
+  }
+
+  /**
+   * Attach our event handler and replay queued early events. Idempotent.
+   * - Head bridge present (portal build): head onEvent forwards into the bridge queue/handler.
+   * - SDK_OPTIONS already defined without our bridge (dev / ?portal=gamemonetize): chain onEvent.
+   * - SDK_OPTIONS missing: define it before dynamically loading sdk.js (official order).
+   */
+  function attachGmBridge() {
+    const w = getWin();
+    if (!w || detectPlatform() !== "gamemonetize") return;
+    try {
+      const b = gmBridgeTarget();
+      if (b) b.handler = handleGmEvent;
+      let opts = w.SDK_OPTIONS;
+      if (!opts || typeof opts !== "object") {
+        const gameId = typeof w.__ASTRAL_GM_GAME_ID__ === "string" && w.__ASTRAL_GM_GAME_ID__.trim()
+          ? w.__ASTRAL_GM_GAME_ID__.trim()
+          : GM_GAME_ID_PLACEHOLDER;
+        opts = { gameId, onEvent: function (e) { gmQueueEvent(w, e); } };
+        if (b) b.__headBridge = true;
+        w.SDK_OPTIONS = opts;
+        gmLoadSdkScript(w);
+      } else if (!opts.__astralGmChained) {
+        const prev = opts.onEvent;
+        const chained = function (ev) {
+          try {
+            if (typeof prev === "function" && prev !== chained) prev(ev);
+          } catch (_) {}
+          const bb = w.__ASTRAL_GM_BRIDGE__;
+          // Head bridge already forwarded this event to our handler: avoid double delivery.
+          if (!(bb && bb.__headBridge && typeof prev === "function")) handleGmEvent(ev);
+        };
+        opts.onEvent = chained;
+        opts.__astralGmChained = true;
+      }
+      if (b && b.queue.length) {
+        const pending = b.queue.splice(0, b.queue.length);
+        for (const ev of pending) handleGmEvent(ev);
+      }
+    } catch (_) {}
+  }
+
+  function gmLoadSdkScript(w) {
+    try {
+      const doc = w.document;
+      if (!doc || typeof doc.createElement !== "function") return;
+      if (typeof doc.getElementById === "function" && doc.getElementById("gamemonetize-sdk")) return;
+      if (gmSdk()) return;
+      const el = doc.createElement("script");
+      el.id = "gamemonetize-sdk";
+      // Protocol-relative on purpose: portal bundles share this file and their QA rejects foreign absolute URLs.
+      el.src = GM_SDK_HOST_PATH;
+      el.async = true;
+      const parent = doc.head || doc.body || doc.documentElement;
+      if (parent && typeof parent.appendChild === "function") parent.appendChild(el);
+    } catch (_) {}
+  }
+
+  function gmSdk() {
+    const w = getWin();
+    try {
+      const g = w && w.sdk;
+      return g && typeof g.showBanner === "function" ? g : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /**
+   * Wait for one sdk.showBanner() interstitial.
+   * - SDK_GAME_PAUSE -> started; switch to GM_AD_PLAY_TIMEOUT_MS.
+   * - SDK_GAME_START after start -> "done". SDK_GAME_START without PAUSE -> "not_shown".
+   * - SDK_ERROR -> "sdk_error".
+   * - nothing within GM_AD_START_WINDOW_MS -> "not_started"; started but no START within play bound -> "timeout".
+   */
+  function waitForGmAd() {
+    return new Promise((resolve) => {
+      const req = { started: gmPaused, finished: false, timers: [] };
+      const finish = (outcome) => {
+        if (req.finished) return;
+        req.finished = true;
+        for (const t of req.timers) clearTimeout(t);
+        req.timers = [];
+        if (gmActiveAd === req) gmActiveAd = null;
+        resolve({ outcome, started: req.started });
+      };
+      req.finish = finish;
+      req.onPause = () => {
+        if (req.finished || req.started) return;
+        req.started = true;
+        for (const t of req.timers) clearTimeout(t);
+        req.timers = [setTimeout(() => { gmAbandoned = true; finish("timeout"); }, GM_AD_PLAY_TIMEOUT_MS)];
+      };
+      req.onStart = () => {
+        if (req.finished) return;
+        finish(req.started ? "done" : "not_shown");
+      };
+      gmActiveAd = req;
+      req.timers.push(
+        req.started
+          ? setTimeout(() => { gmAbandoned = true; finish("timeout"); }, GM_AD_PLAY_TIMEOUT_MS)
+          : setTimeout(() => {
+              if (!req.started) {
+                gmAbandoned = true;
+                finish("not_started");
+              }
+            }, GM_AD_START_WINDOW_MS),
+      );
+    });
+  }
+
+  // ---- Yandex Games SDK v2 (B-94b) ----
+  let yandexYsdk = null;
+  let yandexInitStarted = false;
+  let yandexInitSettled = false;
+  let yandexInitPromise = null;
+  let yandexEventsBound = false;
+  let yandexPlatformPaused = false; // game_api_pause seen, no matching game_api_resume yet
+  let yandexAdPaused = false; // an ad callback onOpen seen, not yet closed / released
+  let yandexLoadingReadySent = false;
+  let yandexGameplaySent = false; // whether the platform currently sees GameplayAPI as started
+  let yandexAutoLocale = null; // locale derived from ysdk.environment.i18n.lang (null = keep current)
+
+  function yandexSuspend(reason, on) {
+    try { audioSuspendCb(reason, !!on); } catch (_) {}
+  }
+
+  function yandexSavedLocale() {
+    const w = getWin();
+    try {
+      const st = w && w.localStorage;
+      const v = st && typeof st.getItem === "function" ? st.getItem(LOCALE_STORAGE_KEY) : null;
+      return v ? String(v) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /** Release the first-paint hold installed by the yandex portal build (idempotent). */
+  function yandexReleaseBootHold() {
+    const w = getWin();
+    try {
+      if (w && typeof w.__astralYandexReleaseBoot === "function") w.__astralYandexReleaseBoot();
+      else if (w) w.__ASTRAL_YANDEX_HOLD_BOOT__ = false;
+    } catch (_) {}
+  }
+
+  function yandexApplyLocale() {
+    const w = getWin();
+    if (!w || !yandexYsdk) return;
+    let lang = null;
+    try { lang = yandexYsdk.environment && yandexYsdk.environment.i18n && yandexYsdk.environment.i18n.lang; } catch (_) { lang = null; }
+    if (lang == null || lang === "") return;
+    // The player chose a language manually (saved preference): keep it.
+    if (yandexSavedLocale()) { yandexAutoLocale = null; return; }
+    yandexAutoLocale = mapYandexLang(lang);
+    try { w.__ASTRAL_YANDEX_LOCALE__ = yandexAutoLocale; } catch (_) {}
+  }
+
+  function yandexLoadingReady() {
+    if (!loadingDone || yandexLoadingReadySent || !yandexYsdk) return;
+    yandexLoadingReadySent = true;
+    try {
+      const api = yandexYsdk.features && yandexYsdk.features.LoadingAPI;
+      if (api && typeof api.ready === "function") api.ready();
+    } catch (_) {}
+  }
+
+  /** Send GameplayAPI.start()/stop() only when the effective state changes (strict dedup). */
+  function yandexSyncGameplay() {
+    if (!yandexYsdk) return;
+    const want = gameplayActive && !adInFlight && !yandexPlatformPaused && !yandexAdPaused;
+    if (want === yandexGameplaySent) return;
+    yandexGameplaySent = want;
+    try {
+      const api = yandexYsdk.features && yandexYsdk.features.GameplayAPI;
+      if (!api) return;
+      if (want && typeof api.start === "function") api.start();
+      else if (!want && typeof api.stop === "function") api.stop();
+    } catch (_) {}
+  }
+
+  function yandexOnPlatformPause() {
+    if (detectPlatform() !== "yandex") return;
+    if (yandexPlatformPaused) return; // idempotent
+    yandexPlatformPaused = true;
+    // Independent suspend reason: visibility / window-blur / ad reasons never clear it.
+    yandexSuspend("yandex-platform-pause", true);
+    yandexSyncGameplay();
+  }
+
+  function yandexOnPlatformResume() {
+    if (detectPlatform() !== "yandex") return;
+    if (!yandexPlatformPaused) return;
+    yandexPlatformPaused = false;
+    yandexSuspend("yandex-platform-pause", false);
+    yandexSyncGameplay();
+  }
+
+  function yandexBindEvents(sdk) {
+    if (yandexEventsBound || !sdk || typeof sdk.on !== "function") return;
+    yandexEventsBound = true;
+    try { sdk.on("game_api_pause", () => yandexOnPlatformPause()); } catch (_) {}
+    try { sdk.on("game_api_resume", () => yandexOnPlatformResume()); } catch (_) {}
+  }
+
+  function yandexOnInit(sdk) {
+    if (!sdk || typeof sdk !== "object") return;
+    yandexYsdk = sdk;
+    sdkReady = true;
+    yandexBindEvents(sdk);
+    yandexApplyLocale();
+    yandexLoadingReady();
+    yandexSyncGameplay();
+  }
+
+  /**
+   * YaGames.init() once, bounded by YANDEX_INIT_TIMEOUT_MS. Never throws.
+   * A late resolution after the timeout still attaches the SDK (events, queued LoadingAPI / GameplayAPI).
+   */
+  function yandexStartInit() {
+    if (yandexInitStarted) return yandexInitPromise;
+    yandexInitStarted = true;
+    const w = getWin();
+    let yg = null;
+    try { yg = w && w.YaGames; } catch (_) { yg = null; }
+    if (!yg || typeof yg.init !== "function") {
+      yandexInitSettled = true;
+      yandexInitPromise = Promise.resolve(false);
+      return yandexInitPromise;
+    }
+    let p;
+    try { p = Promise.resolve(yg.init()); } catch (_) { p = Promise.resolve(null); }
+    p = p.then((sdk) => { yandexOnInit(sdk); return !!yandexYsdk; }, () => false);
+    yandexInitPromise = withTimeout(p, YANDEX_INIT_TIMEOUT_MS, false).then((ok) => {
+      yandexInitSettled = true;
+      return !!ok && !!yandexYsdk;
+    });
+    return yandexInitPromise;
+  }
+
+  /**
+   * Run one Yandex ad.
+   * kind "commercial": adv.showFullscreenAdv; kind "rewarded": adv.showRewardedVideo.
+   * - onOpen -> started: pause + mute (reason "yandex-ad"), switch to the play bound.
+   * - onRewarded (rewarded only) -> rewarded flag for this request.
+   * - onClose(wasShown) / onError -> settle.
+   * - nothing within YANDEX_AD_START_WINDOW_MS -> "not_started"; opened but never closed -> "timeout".
+   * Every exit path releases the ad pause.
+   */
+  function runYandexAd(kind) {
+    return new Promise((resolve) => {
+      const req = { started: false, finished: false, rewarded: false, wasShown: null, timers: [] };
+      const releaseAd = () => {
+        if (yandexAdPaused) {
+          yandexAdPaused = false;
+          yandexSuspend("yandex-ad", false);
+        }
+      };
+      const finish = (outcome) => {
+        if (req.finished) return;
+        req.finished = true;
+        for (const t of req.timers) clearTimeout(t);
+        req.timers = [];
+        releaseAd();
+        yandexSyncGameplay();
+        resolve({ outcome, started: req.started, rewarded: req.rewarded, wasShown: req.wasShown });
+      };
+      const adv = yandexYsdk && yandexYsdk.adv;
+      const fn = adv && (kind === "rewarded" ? adv.showRewardedVideo : adv.showFullscreenAdv);
+      if (typeof fn !== "function") {
+        finish("sdk_missing");
+        return;
+      }
+      req.timers.push(setTimeout(() => { if (!req.started) finish("not_started"); }, YANDEX_AD_START_WINDOW_MS));
+      const callbacks = {
+        onOpen: () => {
+          // Late open of an ad we already released: do not freeze the game.
+          if (req.finished || req.started) return;
+          req.started = true;
+          for (const t of req.timers) clearTimeout(t);
+          req.timers = [setTimeout(() => finish("timeout"), YANDEX_AD_PLAY_TIMEOUT_MS)];
+          yandexAdPaused = true;
+          yandexSuspend("yandex-ad", true);
+          yandexSyncGameplay();
+        },
+        onClose: (wasShown) => {
+          req.wasShown = typeof wasShown === "boolean" ? wasShown : null;
+          finish("closed");
+        },
+        onError: () => finish("error"),
+      };
+      if (kind === "rewarded") {
+        callbacks.onRewarded = () => { if (!req.finished) req.rewarded = true; };
+      }
+      try {
+        fn.call(adv, { callbacks });
+      } catch (_) {
+        finish("error");
+      }
+    });
+  }
+
   async function init(cfg = {}) {
     if (cfg && typeof cfg.onAudioSuspend === "function") {
       audioSuspendCb = cfg.onAudioSuspend;
@@ -810,6 +1227,21 @@ export function createPortalSDK(opts = {}) {
       return { platform, ready: sdkReady };
     }
 
+    if (platform === "yandex") {
+      // Bounded wait: missing / slow / failing SDK never blocks startup; ads degrade to unavailable.
+      await yandexStartInit();
+      yandexReleaseBootHold();
+      return { platform, ready: sdkReady, locale: yandexAutoLocale };
+    }
+
+    if (platform === "gamemonetize") {
+      attachGmBridge();
+      // Early SDK_GAME_PAUSE may have arrived before the audio callback was registered.
+      if (gmPaused) setGmAudio(true);
+      if (gmSdk()) sdkReady = true;
+      return { platform, ready: sdkReady };
+    }
+
     if (platform === "crazygames") {
       const sdk = cgSdk();
       if (sdk && typeof sdk.init === "function") {
@@ -839,6 +1271,9 @@ export function createPortalSDK(opts = {}) {
     } else if (platform === "gamepix" && gpxSdk()) {
       bindGpxHandlers();
       void gpxEnsureLoaded();
+    } else if (platform === "yandex") {
+      // Queued automatically when ysdk has not resolved yet (yandexOnInit replays it).
+      yandexLoadingReady();
     }
   }
 
@@ -856,6 +1291,8 @@ export function createPortalSDK(opts = {}) {
     } else if (platform === "gamepix" && gpxSdk() && !gpxGameStartSent) {
       gpxGameStartSent = true;
       gpxAfterLoaded(() => gpxLifecycle("gameStart"));
+    } else if (platform === "yandex") {
+      yandexSyncGameplay();
     }
     return true;
   }
@@ -871,6 +1308,8 @@ export function createPortalSDK(opts = {}) {
       } catch (_) {}
     } else if (platform === "crazygames") {
       syncCgLifecycle();
+    } else if (platform === "yandex") {
+      yandexSyncGameplay();
     }
     return true;
   }
@@ -927,8 +1366,29 @@ export function createPortalSDK(opts = {}) {
     gameplayStop();
     // Y8: pause / mute only inside beforeAd (a skipped / capped break never fires it).
     // CrazyGames (I37-02c): mute only inside adStarted.
+    // Yandex: pause / mute only inside onOpen (reason "yandex-ad").
     if (platform !== "y8" && platform !== "crazygames") setAudioSuspended(true);
+    // Yandex mutes only inside onOpen (reason "yandex-ad"): undo the generic pre-mute synchronously (keeps the I37 early-mute source contract).
+    if (platform === "yandex") setAudioSuspended(false);
     try {
+      if (platform === "yandex") yandexSyncGameplay();
+      if (platform === "yandex") {
+        if (!yandexYsdk) return { shown: false, reason: "sdk_missing" };
+        let ok = false;
+        let detail = null;
+        try {
+          const res = await runYandexAd("commercial");
+          ok = res.outcome === "closed" && res.started && res.wasShown !== false;
+          if (!ok) detail = res.outcome === "closed" ? (res.started ? "not_shown" : "closed_before_open") : res.outcome;
+        } catch (_) {
+          ok = false;
+        }
+        if (ok) {
+          lastCommercialAt = now;
+          clearsAtLastCommercial = clearsCount;
+        }
+        return ok ? { shown: true, reason: "completed" } : { shown: false, reason: "unavailable", detail };
+      }
       if (platform === "poki") {
         const sdk = w && w.PokiSDK;
         if (!sdk || typeof sdk.commercialBreak !== "function") {
@@ -1049,6 +1509,32 @@ export function createPortalSDK(opts = {}) {
         }
         return ok ? { shown: true, reason: "completed" } : { shown: false, reason: "unavailable", detail };
       }
+      if (platform === "gamemonetize") {
+        attachGmBridge();
+        const g = gmSdk();
+        if (!g) return { shown: false, reason: "sdk_missing" };
+        let ok = false;
+        let detail = null;
+        const wait = waitForGmAd();
+        try {
+          // Official call: sdk.showBanner(); invoked synchronously inside the player's click.
+          g.showBanner();
+        } catch (_) {
+          if (gmActiveAd) gmActiveAd.finish("error");
+        }
+        try {
+          const res = await wait;
+          ok = res.outcome === "done";
+          if (!ok) detail = res.outcome;
+        } catch (_) {
+          ok = false;
+        }
+        if (ok) {
+          lastCommercialAt = now;
+          clearsAtLastCommercial = clearsCount;
+        }
+        return ok ? { shown: true, reason: "completed" } : { shown: false, reason: "unavailable", detail };
+      }
       return { shown: false, reason: "no_ads" };
     } finally {
       adInFlight = false;
@@ -1058,6 +1544,12 @@ export function createPortalSDK(opts = {}) {
         // SDK paused for an ad we released by timeout and never resumed: do not leave audio muted.
         gpxPaused = false;
         setGpxPlatformPaused(false);
+      }
+      // GameMonetize: break settled without SDK_GAME_START (timeout / error / not started): never stay paused.
+      if (detectPlatform() === "gamemonetize") {
+        if (gmPaused && !gmActiveAd) gmPaused = false;
+        // Request over: the generic finally above already unsuspended audio; resync our flag,
+        if (!gmPaused) setGmAudio(false);
       }
     }
   }
@@ -1069,6 +1561,10 @@ export function createPortalSDK(opts = {}) {
     if (adInFlight) {
       return { granted: false, skipped: false, reason: "busy" };
     }
+    // GameMonetize: no official rewarded API. Never grant, never call showBanner, never throw.
+    if (detectPlatform() === "gamemonetize") {
+      return { granted: false, skipped: false, reason: "unsupported" };
+    }
 
     const platform = detectPlatform();
     const w = getWin();
@@ -1077,8 +1573,24 @@ export function createPortalSDK(opts = {}) {
     gameplayStop();
     // Y8: pause / mute only inside beforeAd.
     // CrazyGames (I37-02c): mute only inside adStarted.
+    // Yandex: pause / mute only inside onOpen (reason "yandex-ad").
     if (platform !== "y8" && platform !== "crazygames") setAudioSuspended(true);
+    // Yandex mutes only inside onOpen (reason "yandex-ad"): undo the generic pre-mute synchronously (keeps the I37 early-mute source contract).
+    if (platform === "yandex") setAudioSuspended(false);
     try {
+      if (platform === "yandex") yandexSyncGameplay();
+      if (platform === "yandex") {
+        if (!yandexYsdk) return { granted: false, skipped: false, reason: "unavailable", detail: "sdk_missing" };
+        try {
+          const res = await runYandexAd("rewarded");
+          // Reward only when onRewarded fired for this request.
+          if (res.rewarded) return { granted: true, skipped: false, reason: "rewarded" };
+          if (res.outcome === "closed") return { granted: false, skipped: true, reason: "dismissed" };
+          return { granted: false, skipped: false, reason: "unavailable", detail: res.outcome };
+        } catch (_) {
+          return { granted: false, skipped: false, reason: "unavailable" };
+        }
+      }
       if (platform === "poki") {
         const sdk = w && w.PokiSDK;
         if (!sdk || typeof sdk.rewardedBreak !== "function") {
@@ -1197,6 +1709,29 @@ export function createPortalSDK(opts = {}) {
     }
   }
 
+  /**
+   * B-92b GameMonetize opening ad: once per page session, on the player's first gesture entering
+   * gameplay (cover Play / Enter, or the first level load after leaving the cover via star chart / daily).
+   * GameMonetize "Verify Game" only unlocks after one real sdk.showBanner(). Reuses the commercial
+   * break path (force bypasses the 3-clear / 180 s gate; SDK_GAME_PAUSE / SDK_GAME_START handling and
+   * 4.5 s / 120 s timeouts unchanged). Once showBanner() was invoked, the normal cooldown starts.
+   * No-op on every other platform.
+   */
+  let gmOpeningRequested = false;
+  async function requestOpeningAd() {
+    if (detectPlatform() !== "gamemonetize") return { shown: false, reason: "not_gamemonetize" };
+    if (gmOpeningRequested) return { shown: false, reason: "already" };
+    gmOpeningRequested = true;
+    if (adInFlight) return { shown: false, reason: "busy" };
+    // Missing SDK: consume the once flag but do not start a cooldown for an ad that never ran.
+    if (!gmSdk()) return { shown: false, reason: "sdk_missing" };
+    const startedAt = nowFn();
+    const res = await requestCommercialBreak({ force: true, opening: true });
+    // Cooldown starts only if showBanner() was actually invoked (SDK present and not busy).
+    if (res && res.reason !== "sdk_missing" && res.reason !== "busy" && !(lastCommercialAt > 0)) lastCommercialAt = startedAt;
+    return res;
+  }
+
   /** GameDistribution pre-roll: once per page session, on the first cover "start" click. No-op elsewhere. */
   let gdPrerollRequested = false;
   async function requestPreroll() {
@@ -1208,7 +1743,7 @@ export function createPortalSDK(opts = {}) {
   }
 
   function isAdInFlight() {
-    return adInFlight || (gdPaused && detectPlatform() === "gamedistribution") || (gpxPaused && detectPlatform() === "gamepix") || (y8Paused && detectPlatform() === "y8");
+    return adInFlight || (gdPaused && detectPlatform() === "gamedistribution") || (gpxPaused && detectPlatform() === "gamepix") || (y8Paused && detectPlatform() === "y8") || (gmPaused && detectPlatform() === "gamemonetize") || ((yandexPlatformPaused || yandexAdPaused) && detectPlatform() === "yandex");
   }
 
   function snapshot() {
@@ -1229,6 +1764,11 @@ export function createPortalSDK(opts = {}) {
       gpxLoaded,
       y8Paused,
       y8Initialized: y8InitCalled,
+      gmPaused,
+      yandexPlatformPaused,
+      yandexAdPaused,
+      yandexInitialized: !!yandexYsdk,
+      yandexAutoLocale,
     };
   }
 
@@ -1237,6 +1777,7 @@ export function createPortalSDK(opts = {}) {
     getPlatform: detectPlatform,
     isPortal,
     hasAds,
+    hasRewardedAd,
     init,
     loadingFinished,
     gameplayStart,
@@ -1246,9 +1787,11 @@ export function createPortalSDK(opts = {}) {
     canRequestCommercialBreak,
     requestCommercialBreak,
     requestPreroll,
+    requestOpeningAd,
     requestRewardedBreak,
     isAdInFlight,
     snapshot,
+    getYandexAutoLocale: () => yandexAutoLocale,
   };
 }
 

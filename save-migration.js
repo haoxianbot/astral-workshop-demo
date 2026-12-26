@@ -3,6 +3,7 @@
  * Covers progress, narrative flags, daily streak, audio prefs, locale, reduced-motion, privacy ack.
  * Pure display-layer helper (no core/ mutation). Failed imports never mutate storage.
  */
+import { safeLocalStorage } from "./safe-storage.js";
 export const SAVE_SCHEMA_VERSION = 1;
 
 export function normalizeProgress(raw) {
@@ -167,12 +168,12 @@ function fromBase64Url(str) {
   return new TextDecoder().decode(bytes);
 }
 
-export function exportSaveJson(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+export function exportSaveJson(storage = safeLocalStorage()) {
   const bundle = attachChecksums(collectBundle(storage));
   return JSON.stringify(bundle, null, 2);
 }
 
-export function exportSaveShortcode(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+export function exportSaveShortcode(storage = safeLocalStorage()) {
   const bundle = attachChecksums(collectBundle(storage));
   const compact = JSON.stringify(bundle);
   return "AWS1." + toBase64Url(compact);
@@ -213,7 +214,7 @@ function applyPrefs(prefs, storage) {
   }
 }
 
-export function importSavePayload(raw, storage = typeof localStorage !== "undefined" ? localStorage : null) {
+export function importSavePayload(raw, storage = safeLocalStorage()) {
   const parsed = parseSavePayload(raw);
   if (!parsed.ok) return parsed;
   const b = parsed.bundle;
@@ -236,7 +237,7 @@ export function importSavePayload(raw, storage = typeof localStorage !== "undefi
   return { ok: true, bundle: b };
 }
 
-export function resetSave(storage = typeof localStorage !== "undefined" ? localStorage : null, opts = {}) {
+export function resetSave(storage = safeLocalStorage(), opts = {}) {
   const keepLocale = opts.keepLocale !== false;
   const keepPrivacy = !!opts.keepPrivacy;
   const locale = keepLocale ? safeGet(storage, KEYS.locale) : null;
@@ -251,7 +252,7 @@ export function resetSave(storage = typeof localStorage !== "undefined" ? localS
   return { ok: true };
 }
 
-export function readReducedMotion(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+export function readReducedMotion(storage = safeLocalStorage()) {
   try {
     if (safeGet(storage, REDUCED_MOTION_KEY) === "1") return true;
     if (safeGet(storage, REDUCED_MOTION_KEY) === "0") return false;
@@ -262,7 +263,7 @@ export function readReducedMotion(storage = typeof localStorage !== "undefined" 
   return false;
 }
 
-export function writeReducedMotion(on, storage = typeof localStorage !== "undefined" ? localStorage : null) {
+export function writeReducedMotion(on, storage = safeLocalStorage()) {
   safeSet(storage, REDUCED_MOTION_KEY, on ? "1" : "0");
   return !!on;
 }

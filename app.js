@@ -63,6 +63,7 @@ import {
   localizeCeremony,
   localizeEndingCard,
 } from "./prb-codex.js";
+import { safeLocalStorage } from "./safe-storage.js";
 
 (function () {
   "use strict";
@@ -283,7 +284,7 @@ import {
   let reducedMotion = false;
   const systemMotion = matchMedia("(prefers-reduced-motion: reduce)");
   let lowPower = false;
-  try { lowPower = localStorage.getItem("astral_low_power_v1") === "1"; } catch (_) {}
+  try { lowPower = safeLocalStorage().getItem("astral_low_power_v1") === "1"; } catch (_) {}
   let syncSplashDust = () => {};
   let gamepadTimer = 0;
   const still = () => reducedMotion || systemMotion.matches || lowPower || navigator.connection?.saveData;
@@ -1143,7 +1144,7 @@ import {
 
   function loadProgress() {
     try {
-      const raw = JSON.parse(localStorage.getItem(progressKey) || "{}");
+      const raw = JSON.parse(safeLocalStorage().getItem(progressKey) || "{}");
       return normalizeProgress(raw);
     } catch {
       return {};
@@ -1152,12 +1153,16 @@ import {
   function saveProgress(id, patch) {
     const p = loadProgress();
     p[id] = Object.assign({}, p[id] || {}, patch, { updated: Date.now() });
-    localStorage.setItem(progressKey + ".tmp", JSON.stringify(p));
-    localStorage.setItem(progressKey, localStorage.getItem(progressKey + ".tmp"));
+    const storage = safeLocalStorage();
+    if (!storage) return;
+    try {
+      storage.setItem(progressKey + ".tmp", JSON.stringify(p));
+      storage.setItem(progressKey, storage.getItem(progressKey + ".tmp"));
+    } catch (_) {}
   }
   function loadDiagStats() {
     try {
-      const raw = JSON.parse(localStorage.getItem(DIAG_KEY) || "{}");
+      const raw = JSON.parse(safeLocalStorage().getItem(DIAG_KEY) || "{}");
       return {
         resets: raw.resets | 0,
         stuckEvents: raw.stuckEvents | 0,
@@ -1170,7 +1175,7 @@ import {
   function saveDiagStats(patch) {
     const cur = Object.assign(loadDiagStats(), patch || {});
     try {
-      localStorage.setItem(DIAG_KEY, JSON.stringify({
+      safeLocalStorage().setItem(DIAG_KEY, JSON.stringify({
         resets: cur.resets | 0,
         stuckEvents: cur.stuckEvents | 0,
         hintOpens: cur.hintOpens | 0,
@@ -1253,11 +1258,11 @@ import {
     return hiddenWorldUnlocked() || hiddenPreviewUnlocked;
   }
   function readHiddenPreviewFlag() {
-    try { return localStorage.getItem(progressKey + ".hiddenPreview") === "1"; }
+    try { return safeLocalStorage().getItem(progressKey + ".hiddenPreview") === "1"; }
     catch (_) { return false; }
   }
   function writeHiddenPreviewFlag(on) {
-    try { localStorage.setItem(progressKey + ".hiddenPreview", on ? "1" : "0"); }
+    try { safeLocalStorage().setItem(progressKey + ".hiddenPreview", on ? "1" : "0"); }
     catch (_) {}
   }
   function nextRecommendedId() {
@@ -1410,6 +1415,35 @@ import {
       });
       return;
     }
+    // B-92b: GameMonetize opening ad, once per session, requested synchronously within this click / Enter.
+    // The cover proceeds after the ad settles (or immediately when the SDK is missing / fails / times out).
+    if (
+      typeof PortalSDK.getPlatform === "function" &&
+      PortalSDK.getPlatform() === "gamemonetize" &&
+      typeof PortalSDK.requestOpeningAd === "function"
+    ) {
+      if (coverStartInFlight || coverStartDone || splashDismissed || !splashVisuallyUp()) return;
+      coverStartInFlight = true;
+      const gmBtn = $("#btnSplashPlay");
+      if (gmBtn) {
+        gmBtn.disabled = true;
+        gmBtn.setAttribute("aria-busy", "true");
+        gmBtn.setAttribute("aria-disabled", "true");
+      }
+      Promise.resolve(PortalSDK.requestOpeningAd()).catch(() => {}).then(() => {
+        if (coverStartDone || splashDismissed || !splashVisuallyUp()) return;
+        coverStartDone = true;
+        queueCoverPlay();
+      }).finally(() => {
+        coverStartInFlight = false;
+        if (gmBtn) {
+          gmBtn.disabled = false;
+          gmBtn.removeAttribute("aria-disabled");
+          if (!coverPlayQueued) gmBtn.removeAttribute("aria-busy");
+        }
+      });
+      return;
+    }
     queueCoverPlay();
   }
 
@@ -1503,6 +1537,18 @@ import {
 
   function portalMayShowAds() {
     return PortalSDK.hasAds() && !IS_CURATED_DEMO;
+  }
+
+  // B-92: rewarded-video capable ad portal. GameMonetize has interstitials (sdk.showBanner) but no
+  // rewarded API (PortalSDK.hasRewardedAd() === false), so its Tier 3 hint keeps the non-rewarded
+  // 3-tier progressive unlock instead of the rewarded-ad path.
+  function portalMayShowRewarded() {
+    if (!portalMayShowAds()) return false;
+    try {
+      return typeof PortalSDK.hasRewardedAd === "function" ? !!PortalSDK.hasRewardedAd() : true;
+    } catch (_) {
+      return true;
+    }
   }
 
   function sectorsDiffer(fromId, toId) {
@@ -1629,7 +1675,10 @@ import {
     } catch (err) {
       console.error(err);
     } finally {
-      document.documentElement.setAttribute("data-astral-boot", "ready");
+      // B-94b: the yandex portal build holds the first paint until the SDK language is applied.
+      if (!window.__ASTRAL_YANDEX_HOLD_BOOT__) {
+        document.documentElement.setAttribute("data-astral-boot", "ready");
+      }
     }
   }
 
@@ -1696,11 +1745,11 @@ import {
     }
   }
   function hasPrivacyAck() {
-    try { return localStorage.getItem(PRIVACY_ACK_KEY) === "1"; }
+    try { return safeLocalStorage().getItem(PRIVACY_ACK_KEY) === "1"; }
     catch (_) { return true; }
   }
   function setPrivacyAck() {
-    try { localStorage.setItem(PRIVACY_ACK_KEY, "1"); }
+    try { safeLocalStorage().setItem(PRIVACY_ACK_KEY, "1"); }
     catch (_) {}
   }
   function openPrivacyConsent() {
@@ -3161,7 +3210,7 @@ import {
     const show = !dailyPlayingDate && !IS_CURATED_DEMO && !customLevelPlaying &&
       clearedCount(LEVEL_IDS) >= I42_WIN_DAILY_MIN_CLEARS && !i42TodayDailyCleared();
     if (show) {
-      const key = portalMayShowAds() ? "ui.win.dailyHook" : "ui.win.dailyHookPlain";
+      const key = portalMayShowRewarded() ? "ui.win.dailyHook" : "ui.win.dailyHookPlain";
       btn.setAttribute("data-i18n", key);
       btn.textContent = I18n.t(key);
     }
@@ -3296,10 +3345,10 @@ import {
     if (btn3) {
       // I42-01: on ad portals the rewarded Tier 3 hint is reachable directly (no Tier 1/2 prerequisite).
       // Non-ad portals (itch / self / web demo) keep the 3-tier progressive lock.
-      btn3.disabled = portalMayShowAds() ? false : hintMaxRevealed < 2;
+      btn3.disabled = portalMayShowRewarded() ? false : hintMaxRevealed < 2;
       const lbl3 = btn3.querySelector(".hint-tier-label");
       if (lbl3) {
-        const useRewardLabel = portalMayShowAds() && hintMaxRevealed < 3;
+        const useRewardLabel = portalMayShowRewarded() && hintMaxRevealed < 3;
         lbl3.textContent = I18n.t(useRewardLabel ? "ui.hint.tier3Rewarded" : "ui.hint.tier3");
         // I35-01: with a hint token available the locked tier-3 button offers to spend one.
         if (useRewardLabel) {
@@ -3381,6 +3430,7 @@ import {
   }
 
   async function loadLevelFromObject(meta, { id, custom } = {}) {
+    maybeGmOpeningAdOnLevelEntry();
     cancelPendingWin(); // F-I40-02
     cancelMoveLock();
     pullCoachShown = false;
@@ -3440,7 +3490,17 @@ import {
     return true;
   }
 
+  // B-92b: GameMonetize players who leave the cover without Play (star chart / daily) still trigger
+  // the once-per-session opening ad on their first level load. Never awaited: level load is not delayed.
+  function maybeGmOpeningAdOnLevelEntry() {
+    if (!splashDismissed) return;
+    if (typeof PortalSDK.getPlatform !== "function" || PortalSDK.getPlatform() !== "gamemonetize") return;
+    if (typeof PortalSDK.requestOpeningAd !== "function") return;
+    Promise.resolve(PortalSDK.requestOpeningAd()).catch(() => {});
+  }
+
   async function loadLevel(id) {
+    maybeGmOpeningAdOnLevelEntry();
     cancelPendingWin(); // F-I40-02
     cancelPendingStarClick();
     enterChromeReady = false;
@@ -6587,7 +6647,7 @@ import {
       const notice = dailyTokenGrantNotice;
       dailyTokenGrantNotice = null;
       if (notice || tokens.balance > 0 || tokens.lastGrantDate) {
-        const kind = portalMayShowAds() ? "token" : "seal";
+        const kind = portalMayShowRewarded() ? "token" : "seal";
         const suffix = notice === "granted" ? "Granted" : notice === "full" ? "Full" : "Balance";
         streakText += " · " + I18n.t("ui.daily." + kind + suffix, { n: tokens.balance });
       }
@@ -6773,7 +6833,7 @@ import {
   }
 
   async function applyImportedSave(raw) {
-    const res = importSavePayload(raw, localStorage);
+    const res = importSavePayload(raw, safeLocalStorage());
     if (!res.ok) {
       setSaveStatus(I18n.t("ui.save.importFail"), "deadlock");
       showBanner(I18n.t("ui.save.importFail"), "deadlock", { key: "ui.save.importFail" });
@@ -6846,7 +6906,7 @@ import {
       btn.addEventListener("click", async () => {
         const tier = parseInt(btn.getAttribute("data-reveal"), 10) || 1;
         // I35-01: spend one hint token to unlock tier 3 without a rewarded ad (ad portals only).
-        if (tier === 3 && hintMaxRevealed < 3 && portalMayShowAds() &&
+        if (tier === 3 && hintMaxRevealed < 3 && portalMayShowRewarded() &&
             DailyChallenge.hintTokenState(DailyChallenge.loadStore()).balance >= 1) {
           if (typeof PortalSDK.isAdInFlight === "function" && PortalSDK.isAdInFlight()) return;
           // Write first; only reveal when the spend was persisted.
@@ -6855,7 +6915,7 @@ import {
           else refreshHintDrawer();
           return;
         }
-        if (tier === 3 && hintMaxRevealed < 3 && portalMayShowAds()) {
+        if (tier === 3 && hintMaxRevealed < 3 && portalMayShowRewarded()) {
           const boardId = currentId;
           const boardSteps = stepCount;
           btn.disabled = true;
@@ -6991,7 +7051,7 @@ import {
     const btnSaveResetConfirm = $("#btnSaveResetConfirm");
     if (btnSaveResetConfirm) {
       btnSaveResetConfirm.onclick = () => {
-        resetSave(localStorage, { keepLocale: true, keepPrivacy: true });
+        resetSave(safeLocalStorage(), { keepLocale: true, keepPrivacy: true });
         narrativeFlags = loadFlags();
         reducedMotion = readReducedMotion();
         syncReducedMotionUI();
@@ -7969,6 +8029,15 @@ import {
     });
     const wasmPromise = bootWasm();
     I18n.init({ portalMode: PortalSDK.isPortal() });
+    // B-94b (E4): Yandex SDK language, unless the player saved a manual language choice.
+    try {
+      if (PortalSDK.getPlatform() === "yandex" && typeof PortalSDK.getYandexAutoLocale === "function") {
+        const yxLocale = PortalSDK.getYandexAutoLocale();
+        let savedLocale = null;
+        try { savedLocale = safeLocalStorage().getItem(LOCALE_STORAGE_KEY); } catch (_) {}
+        if (yxLocale && !savedLocale) I18n.setLocale(yxLocale, { persist: false });
+      }
+    } catch (_) {}
     applyPortalChrome();
     reducedMotion = readReducedMotion();
     syncReducedMotionUI();
@@ -8027,8 +8096,12 @@ import {
     PortalSDK.loadingFinished();
     AssetLoader.startBackgroundPreload(deferredAssetsForWorld(world));
     if (coverPlayQueued) await beginCoverPlay();
-    if (!PortalSDK.isPortal() && !IS_CURATED_DEMO && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    if (!PortalSDK.isPortal() && !IS_CURATED_DEMO) {
+      // B-99: reading navigator.serviceWorker throws SecurityError in sandboxed opaque-origin iframes.
+      try {
+        if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
+      } catch (_) {}
+
     }
     historyBridge.beginSession();
     historyBridge.pushLayer("root");
@@ -8088,7 +8161,7 @@ import {
     powerToggle.checked = lowPower;
     powerToggle.addEventListener("change", () => {
       lowPower = powerToggle.checked;
-      try { localStorage.setItem("astral_low_power_v1", lowPower ? "1" : "0"); } catch (_) {}
+      try { safeLocalStorage().setItem("astral_low_power_v1", lowPower ? "1" : "0"); } catch (_) {}
       syncReducedMotionUI();
     });
     (async () => {

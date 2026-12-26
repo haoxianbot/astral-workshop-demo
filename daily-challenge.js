@@ -3,6 +3,7 @@
  * Same YYYY-MM-DD → same challenge on every device (hash into a fixed level pool).
  */
 import { I18n } from "./i18n.js";
+import { safeLocalStorage } from "./safe-storage.js";
 
 export const DailyChallenge = (() => {
   const STORAGE_KEY = "astral_workshop_daily_v1";
@@ -285,7 +286,7 @@ export const DailyChallenge = (() => {
     return { version: 1, clears: {}, meta: { createdAt: localDateKey() } };
   }
 
-  function loadStore(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  function loadStore(storage = safeLocalStorage()) {
     if (!storage) return emptyStore();
     try {
       const raw = storage.getItem(STORAGE_KEY);
@@ -302,7 +303,7 @@ export const DailyChallenge = (() => {
     }
   }
 
-  function saveStore(store, storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  function saveStore(store, storage = safeLocalStorage()) {
     if (!storage) return false;
     const payload = {
       version: 1,
@@ -319,7 +320,7 @@ export const DailyChallenge = (() => {
     }
   }
 
-  function recordClear(dateKey, result, storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  function recordClear(dateKey, result, storage = safeLocalStorage()) {
     const key = String(dateKey || localDateKey());
     const store = loadStore(storage);
     const prev = store.clears[key] || null;
@@ -467,7 +468,7 @@ export const DailyChallenge = (() => {
    * the date was not cleared before this clear and the played date is today.
    * Returns { granted, full, notice: "granted" | "full" | null, balance, saved }.
    */
-  function grantDailyHintToken(todayKey, storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  function grantDailyHintToken(todayKey, storage = safeLocalStorage()) {
     const key = String(todayKey || utcDateKey());
     const store = loadStore(storage);
     const cur = hintTokenState(store);
@@ -485,7 +486,7 @@ export const DailyChallenge = (() => {
   }
 
   /** Spend one token. Returns { ok, balance }. Fails (no change) when balance is 0 or the write fails. */
-  function spendHintToken(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  function spendHintToken(storage = safeLocalStorage()) {
     const store = loadStore(storage);
     const cur = hintTokenState(store);
     if (cur.balance < 1) return { ok: false, balance: cur.balance };

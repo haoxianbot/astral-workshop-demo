@@ -5,6 +5,7 @@
  */
 import { Narrative } from "./narrative.js";
 import { I18n } from "./i18n.js";
+import { safeLocalStorage } from "./safe-storage.js";
 
 export const PRB_FLAGS_KEY = "astral_workshop_narrative_flags_v1";
 
@@ -321,7 +322,7 @@ export function defaultFlags() {
   };
 }
 
-export function loadFlags(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+export function loadFlags(storage = safeLocalStorage()) {
   const base = defaultFlags();
   if (!storage) return base;
   try {
@@ -340,7 +341,7 @@ export function loadFlags(storage = typeof localStorage !== "undefined" ? localS
   }
 }
 
-export function saveFlags(flags, storage = typeof localStorage !== "undefined" ? localStorage : null) {
+export function saveFlags(flags, storage = safeLocalStorage()) {
   if (!storage) return flags;
   try {
     storage.setItem(PRB_FLAGS_KEY, JSON.stringify(flags));
