@@ -1,3 +1,4 @@
+import { safeLocalStorage } from "./safe-storage.js";
 import { I18n } from "./i18n.js";
 import { overlayLogicallyOpen } from "./overlay-motion.js";
 /**
@@ -92,27 +93,43 @@ export const AudioDirector = (() => {
     return Math.max(0, Math.min(1, n));
   }
 
-  function loadSettings() {
+  function isPlaygamaNoSynth() {
     try {
-      state.muted = localStorage.getItem(MUTE_KEY) === "1";
+      const win = typeof window !== "undefined" ? window : globalThis;
+      return !!(win && win.__ASTRAL_PORTAL__ === "playgama");
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function loadSettings() {
+    const st = safeLocalStorage();
+    if (!st) {
+      state.muted = false;
+      return;
+    }
+    try {
+      state.muted = st.getItem(MUTE_KEY) === "1";
     } catch (_) {
       state.muted = false;
     }
     try {
-      const bg = localStorage.getItem(BGM_VOL_KEY);
+      const bg = st.getItem(BGM_VOL_KEY);
       if (bg != null && bg !== "") state.bgmVolume = clamp01(parseFloat(bg));
     } catch (_) {}
     try {
-      const sx = localStorage.getItem(SFX_VOL_KEY);
+      const sx = st.getItem(SFX_VOL_KEY);
       if (sx != null && sx !== "") state.sfxVolume = clamp01(parseFloat(sx));
     } catch (_) {}
   }
 
   function persist() {
+    const st = safeLocalStorage();
+    if (!st) return;
     try {
-      localStorage.setItem(MUTE_KEY, state.muted ? "1" : "0");
-      localStorage.setItem(BGM_VOL_KEY, String(state.bgmVolume));
-      localStorage.setItem(SFX_VOL_KEY, String(state.sfxVolume));
+      st.setItem(MUTE_KEY, state.muted ? "1" : "0");
+      st.setItem(BGM_VOL_KEY, String(state.bgmVolume));
+      st.setItem(SFX_VOL_KEY, String(state.sfxVolume));
     } catch (_) {}
   }
 
@@ -401,7 +418,7 @@ export const AudioDirector = (() => {
   }
 
   function chime(kind) {
-    if (effectiveMuted() || state.sfxVolume <= 0.001) return;
+    if (isPlaygamaNoSynth() || effectiveMuted() || state.sfxVolume <= 0.001) return;
     try {
       const ctx = ensureGraph();
       if (!ctx) return;
@@ -524,7 +541,7 @@ export const AudioDirector = (() => {
    * B5 (987.8 Hz) -> E5 (659.3 Hz), 60 ms apart, 4 ms attack, 160 ms exponential decay, gain 0.06.
    */
   function playGoalOff() {
-    if (effectiveMuted() || state.sfxVolume <= 0.001) return false;
+    if (isPlaygamaNoSynth() || effectiveMuted() || state.sfxVolume <= 0.001) return false;
     try {
       const ctx = ensureGraph();
       if (!ctx) return false;
@@ -561,7 +578,7 @@ export const AudioDirector = (() => {
    * Twin chime: C6 1046.5 Hz & G6 1568.0 Hz, 70 ms apart, 3 ms attack, 300 ms decay (gain 0.07).
    */
   function playDailyRewardSeal() {
-    if (effectiveMuted() || state.sfxVolume <= 0.001) return false;
+    if (isPlaygamaNoSynth() || effectiveMuted() || state.sfxVolume <= 0.001) return false;
     try {
       const ctx = ensureGraph();
       if (!ctx) return false;
@@ -614,7 +631,7 @@ export const AudioDirector = (() => {
    * Tracked in activeStarNodes so cancelStarChimes() stops and disconnects cleanly.
    */
   function playStarChime(starIndex) {
-    if (effectiveMuted() || state.sfxVolume <= 0.001) return false;
+    if (isPlaygamaNoSynth() || effectiveMuted() || state.sfxVolume <= 0.001) return false;
     const freq = STAR_CHIME_FREQS[starIndex | 0];
     if (!freq) return false;
     try {

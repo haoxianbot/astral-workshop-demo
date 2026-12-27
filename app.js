@@ -983,6 +983,9 @@ import { safeLocalStorage } from "./safe-storage.js";
   const hintNudge = { undoStreak: 0, triggered: false, opened: false, timer: 0 };
   const HINT_NUDGE_FLASH_MS = 2400;
   let hintTier3Reveal = 0;
+  let hintTier3KeptLevelId = null; // I44 S-01: level id whose Tier 3 stays unlocked across doReset()
+  let levelResetCount = 0; // I44 S-03: ordinary doReset() count within the current level
+  let resetStuckTipShown = false; // I44 S-03: the stuck tip banner fired once for this level
   let suppressProgressSave = false;
   let customLevelPlaying = false;
   let lastClearPatch = null;
@@ -1472,6 +1475,18 @@ import { safeLocalStorage } from "./safe-storage.js";
       queueCoverPlayAfterPrologue();
       return;
     }
+    // I44 S-02: other commercial portals share the 1-click entry (new player only).
+    if (
+      typeof PortalSDK.getPlatform === "function" &&
+      ["playgama", "gamemonetize", "yandex", "y8", "gamedistribution"].includes(PortalSDK.getPlatform()) &&
+      !narrativeFlags.prologueSeen &&
+      clearedCount() === 0
+    ) {
+      narrativeFlags.prologueSeen = true;
+      persistNarrativeFlags();
+      queueCoverPlayAfterPrologue();
+      return;
+    }
     if (!narrativeFlags.prologueSeen && !skipPrologueRequested()) {
       maybeOfferPrologue(() => { queueCoverPlayAfterPrologue(); });
       return;
@@ -1675,9 +1690,11 @@ import { safeLocalStorage } from "./safe-storage.js";
     } catch (err) {
       console.error(err);
     } finally {
-      // B-94b: the yandex portal build holds the first paint until the SDK language is applied.
-      if (!window.__ASTRAL_YANDEX_HOLD_BOOT__) {
-        document.documentElement.setAttribute("data-astral-boot", "ready");
+      // B-94b / B-105: yandex and playgama portal builds hold the first paint until SDK language is applied.
+      if (!window.__ASTRAL_PLAYGAMA_HOLD_BOOT__) {
+        if (!window.__ASTRAL_YANDEX_HOLD_BOOT__) {
+          document.documentElement.setAttribute("data-astral-boot", "ready");
+        }
       }
     }
   }
@@ -3314,6 +3331,74 @@ import { safeLocalStorage } from "./safe-storage.js";
     return html;
   }
 
+  // I44 S-01: diverged = player has moved and the move history is not a prefix of golden_solution.
+  function hintTier3Diverged() {
+    const history = inputHistory || [];
+    const golden = (levelMeta && levelMeta.golden_solution) || [];
+    return history.length > 0 && HintEngine.matchGoldenPrefix(golden, history) < history.length;
+  }
+
+  function resetAndShowHintStep1() {
+    doReset({ keepHintDrawer: true, skipResetNudge: true });
+    hintTier3Reveal = 0;
+    refreshHintDrawer();
+  }
+
+  function syncHintDivergedControls(diverged) {
+    const t3 = $("#hintTier3");
+    if (!t3 || !t3.parentNode) return;
+    let note = $("#hintDivergedNote");
+    if (!note) {
+      if (typeof document === "undefined" || typeof document.createElement !== "function") return;
+      note = document.createElement("p");
+      note.id = "hintDivergedNote";
+      note.className = "hint-extra";
+      note.hidden = true;
+      t3.parentNode.insertBefore(note, $("#btnHintNextStep") || t3.nextSibling);
+    }
+    let btn = $("#btnHintResetStep1");
+    if (!btn) {
+      if (typeof document === "undefined" || typeof document.createElement !== "function") return;
+      btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "btnHintResetStep1";
+      btn.className = "touch-target wood-ribbon compact hint-next-step";
+      btn.hidden = true;
+      btn.addEventListener("click", resetAndShowHintStep1);
+      t3.parentNode.insertBefore(btn, $("#btnHintNextStep") || note.nextSibling);
+    }
+    const show = hintMaxRevealed >= 3 && !!diverged && !(state && state.won);
+    note.textContent = I18n.t("ui.hint.diverged");
+    btn.textContent = I18n.t("ui.hint.resetShowStep1");
+    note.hidden = !show;
+    btn.hidden = !show;
+  }
+
+  function maybeResetStuckTip() {
+    if (levelResetCount < 2 || hintMaxRevealed !== 0 || resetStuckTipShown) return;
+    if (state && state.won) return;
+    resetStuckTipShown = true;
+    const btn = $("#btnHint");
+    if (btn) {
+      btn.classList.add("hint-nudge");
+      if (!still()) {
+        if (hintNudge.timer) { clearTimeout(hintNudge.timer); hintNudge.timer = 0; }
+        btn.classList.remove("hint-nudge-flash");
+        void btn.offsetWidth;
+        btn.classList.add("hint-nudge-flash");
+        hintNudge.timer = setTimeout(() => {
+          hintNudge.timer = 0;
+          btn.classList.remove("hint-nudge-flash");
+        }, HINT_NUDGE_FLASH_MS);
+      }
+    }
+    showBanner(I18n.t("ui.coach.resetStuckTip"), "ok", {
+      key: "ui.coach.resetStuckTip",
+      aboveDock: true,
+      holdMs: 3600,
+    });
+  }
+
   function refreshHintDrawer() {
     if (!levelMeta) return;
     const copy = Narrative.levelCopy(currentId);
@@ -3362,10 +3447,14 @@ import { safeLocalStorage } from "./safe-storage.js";
       const rem = packs.tier3 && packs.tier3.remaining != null ? packs.tier3.remaining : 0;
       next.hidden = !(hintMaxRevealed >= 3 && rem > 1 && hintTier3Reveal < rem - 1);
     }
+    if (typeof syncHintDivergedControls === "function" && typeof hintTier3Diverged === "function") {
+      syncHintDivergedControls(hintTier3Diverged());
+    }
   }
 
   function revealHintTier(tier) {
     const t = Math.max(1, Math.min(3, tier | 0));
+    if (t === 3 && currentId) hintTier3KeptLevelId = currentId;
     const fresh = t > hintMaxRevealed;
     if (fresh) {
       hintMaxRevealed = t;
@@ -3423,6 +3512,9 @@ import { safeLocalStorage } from "./safe-storage.js";
     hintsUsedThisAttempt = 0;
     hintMaxRevealed = 0;
     hintTier3Reveal = 0;
+    hintTier3KeptLevelId = null;
+    levelResetCount = 0;
+    resetStuckTipShown = false;
     pullCoachShown = false;
     tapHintTaps = 0; tapHintShown = false; tapHintMoved = false; // I39-03
     resetHintNudge(); // I29-02
@@ -3987,8 +4079,12 @@ import { safeLocalStorage } from "./safe-storage.js";
   }
 
   function doReset() {
+    const opts = arguments[0];
     cancelPendingWin(); // F-I40-02
     if (replayCtrl.active) return;
+    const skipResetNudge = !!(opts && opts.skipResetNudge);
+    const keepHintDrawer = !!(opts && opts.keepHintDrawer);
+    if (!skipResetNudge) levelResetCount += 1;
     cancelMoveLock();
     pullCoachShown = false;
     tapHintTaps = 0; tapHintShown = false; tapHintMoved = false; // I39-03
@@ -4004,11 +4100,17 @@ import { safeLocalStorage } from "./safe-storage.js";
     snapMotion();
     stepCount = 0;
     inputHistory = [];
-    hintsUsedThisAttempt = 0;
-    hintMaxRevealed = 0;
-    hintTier3Reveal = 0;
+    if (hintTier3KeptLevelId && hintTier3KeptLevelId === currentId) {
+      hintMaxRevealed = 3;
+      hintsUsedThisAttempt = Math.max(hintsUsedThisAttempt, 3);
+      hintTier3Reveal = 0;
+    } else {
+      hintsUsedThisAttempt = 0;
+      hintMaxRevealed = 0;
+      hintTier3Reveal = 0;
+    }
     resetHintNudge(); // I29-02
-    closeHintDrawer();
+    if (!keepHintDrawer) closeHintDrawer();
     updateHud();
     updateContextButton();
     showMicroHint(currentId);
@@ -4019,6 +4121,7 @@ import { safeLocalStorage } from "./safe-storage.js";
     // A first-visit poem that has not played yet still follows the replayed whisper.
     showLevelWhisper(currentId);
     syncSwipeCoach();
+    if (!skipResetNudge) maybeResetStuckTip();
     bumpDiag("resets", 1);
     AudioFX.play("sfx_reset_parchment", "undo");
     draw();
@@ -8024,7 +8127,7 @@ import { safeLocalStorage } from "./safe-storage.js";
         // before the matching unsuspend. wake() is not a busy owner: while
         // the ad is in flight shouldSleep cancels queued frames; when the
         // await ends, the same wake resumes them.
-        if (reason === "ad" || reason === "gamepix-pause" || reason === "y8-ad") renderGov.wake("ad");
+        if (reason === "ad" || reason === "gamepix-pause" || reason === "y8-ad" || reason === "playgama-pause" || reason === "playgama-ad") renderGov.wake("ad");
       },
     });
     const wasmPromise = bootWasm();
@@ -8036,6 +8139,10 @@ import { safeLocalStorage } from "./safe-storage.js";
         let savedLocale = null;
         try { savedLocale = safeLocalStorage().getItem(LOCALE_STORAGE_KEY); } catch (_) {}
         if (yxLocale && !savedLocale) I18n.setLocale(yxLocale, { persist: false });
+      } else if (PortalSDK.getPlatform() === "playgama" && typeof PortalSDK.getPlaygamaAutoLocale === "function") {
+        // B-105 (UX 3.4.2): Playgama language comes strictly from Bridge; never persist override.
+        const pgLocale = PortalSDK.getPlaygamaAutoLocale();
+        if (pgLocale) I18n.setLocale(pgLocale, { persist: false });
       }
     } catch (_) {}
     applyPortalChrome();
@@ -8119,6 +8226,8 @@ import { safeLocalStorage } from "./safe-storage.js";
     });
     window.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") {
+        // B-105 (Playgama 1.5.2): disable Escape back action only on playgama.
+        if (PortalSDK.getPlatform() === "playgama") return;
         ev.preventDefault();
         handleBackPress();
       }

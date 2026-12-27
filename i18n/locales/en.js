@@ -142,6 +142,8 @@ export const catalog = Object.freeze({
       "badge2": "2",
       "badge3": "3",
       "nextBeat": "Show the next beat",
+        "diverged": "Your moves have left the golden path. Reset to follow it again from step 1 — your unlocked hint stays.",
+        "resetShowStep1": "Reset & show step 1",
       "foot": "Layer 1 (How things work) does not lower your stars or count as a hinted clear. Opening layer 2 or layer 3 marks a hinted clear. Clear again without those layers to earn an unaided clear."
     },
     "chart": {
@@ -533,6 +535,7 @@ export const catalog = Object.freeze({
       "north03Pull": "That push does not move it. Stand in front of the crate, face away from it, and step away to pull. Arrow keys or WASD do the same.",
       "north03PullTouch": "That push does not move it. Stand in front of the crate, face away from it, and swipe one step away to pull.",
       "swipeTapHint": "Swipe to move",
+        "resetStuckTip": "Stuck? Tap Tip for a hint.",
       "dismiss": "Got it"
     },
     "save": {

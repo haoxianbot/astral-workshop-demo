@@ -6,7 +6,7 @@
  * rewarded hint breaks with strict Poki & CrazyGames QA invariants.
  */
 
-export const PORTAL_PLATFORMS = Object.freeze(["none", "poki", "crazygames", "itch", "gamedistribution", "gamepix", "y8", "gamemonetize", "yandex"]);
+export const PORTAL_PLATFORMS = Object.freeze(["none", "poki", "crazygames", "itch", "gamedistribution", "gamepix", "y8", "gamemonetize", "yandex", "playgama"]);
 export const DEFAULT_COMMERCIAL_COOLDOWN_MS = 180_000;
 export const DEFAULT_COMMERCIAL_MIN_CLEARS = 3;
 // GameDistribution only: earlier first mid-roll (2 clears, 75 s cooldown). Other portals keep the defaults.
@@ -55,6 +55,10 @@ export const YANDEX_BOOT_HOLD_MAX_MS = 3_500;
 export const YANDEX_AD_START_WINDOW_MS = 4_500;
 // Once onOpen arrived the ad is really playing; only this long upper bound releases a never-closed ad.
 export const YANDEX_AD_PLAY_TIMEOUT_MS = 120_000;
+// Playgama Bridge v2.5.3 timeouts: 4 s init cap, 4.5 s ad start window, 120 s ad play cap.
+export const PLAYGAMA_INIT_TIMEOUT_MS = 4_000;
+export const PLAYGAMA_AD_START_WINDOW_MS = 4_500;
+export const PLAYGAMA_AD_PLAY_TIMEOUT_MS = 120_000;
 // Locale preference key shared with i18n.js (a saved value means the player chose a language manually).
 export const LOCALE_STORAGE_KEY = ["astral", "workshop", "locale", "v1"].join("_");
 
@@ -62,6 +66,21 @@ export const LOCALE_STORAGE_KEY = ["astral", "workshop", "locale", "v1"].join("_
  * Map a Yandex SDK language (ysdk.environment.i18n.lang, ISO 639-1) to a game locale.
  * en -> en, zh* -> zh-CN, ja -> ja, everything else -> en.
  */
+/**
+ * B-105: Map Playgama Bridge `bridge.platform.language` (ISO 639-1 or region code) to our 4 locales.
+ * Handles `zh-TW`/`zh-HK`/`zh-MO`/`zh-Hant` -> `zh-TW`, `zh`/`zh-CN`/`zh-SG`/`zh-Hans` -> `zh-CN`,
+ * `ja`/`ja-*` -> `ja`, `en`/`en-*` -> `en`, and falls back to `en` for all other codes.
+ */
+export function mapPlaygamaLang(raw) {
+  const s = String(raw || "").trim().replace(/_/g, "-").toLowerCase();
+  if (!s) return "en";
+  if (s === "zh-tw" || s === "zh-hk" || s === "zh-mo" || s.startsWith("zh-hant")) return "zh-TW";
+  if (s === "zh" || s === "zh-cn" || s === "zh-sg" || s.startsWith("zh-hans")) return "zh-CN";
+  if (s === "ja" || s.startsWith("ja-")) return "ja";
+  if (s === "en" || s.startsWith("en-")) return "en";
+  return "en";
+}
+
 export function mapYandexLang(raw) {
   const s = String(raw || "").trim().toLowerCase().replace(/_/g, "-");
   if (!s) return "en";
@@ -73,7 +92,7 @@ export function mapYandexLang(raw) {
 
 function normalizePlatform(raw) {
   const s = String(raw || "").trim().toLowerCase();
-  if (s === "poki" || s === "crazygames" || s === "itch" || s === "gamedistribution" || s === "gamepix" || s === "y8" || s === "gamemonetize" || s === "yandex") return s;
+  if (s === "poki" || s === "crazygames" || s === "itch" || s === "gamedistribution" || s === "gamepix" || s === "y8" || s === "gamemonetize" || s === "yandex" || s === "playgama") return s;
   return "none";
 }
 
@@ -102,7 +121,10 @@ export function createPortalSDK(opts = {}) {
   const commercialMinClears = commercialMinClearsOpt ?? DEFAULT_COMMERCIAL_MIN_CLEARS;
   function cooldownMsFor(platform) {
     if (commercialCooldownMsOpt != null) return commercialCooldownMsOpt;
-    return platform === "gamedistribution" ? GD_COMMERCIAL_COOLDOWN_MS : DEFAULT_COMMERCIAL_COOLDOWN_MS;
+    if (platform === "gamedistribution") return GD_COMMERCIAL_COOLDOWN_MS;
+    // I44 S-03: GamePix / Y8 use a 120 s midgame cooldown; CrazyGames stays at 180 s.
+    if (platform === "gamepix" || platform === "y8") return 120_000;
+    return DEFAULT_COMMERCIAL_COOLDOWN_MS;
   }
   function minClearsFor(platform) {
     if (commercialMinClearsOpt != null) return commercialMinClearsOpt;
@@ -153,7 +175,7 @@ export function createPortalSDK(opts = {}) {
 
   function hasAds() {
     const p = detectPlatform();
-    return p === "poki" || p === "crazygames" || p === "gamedistribution" || p === "gamepix" || p === "y8" || p === "gamemonetize" || p === "yandex";
+    return p === "poki" || p === "crazygames" || p === "gamedistribution" || p === "gamepix" || p === "y8" || p === "gamemonetize" || p === "yandex" || p === "playgama";
   }
 
   /**
@@ -1179,6 +1201,245 @@ export function createPortalSDK(opts = {}) {
     });
   }
 
+  // B-105 Playgama Bridge v2.5.3 adapter.
+  // Bootstrap in the playgama portal build runs bridge.initialize() + bridge.storage.get() before app.js;
+  // PortalSDK.init() still tolerates uninitialized or missing bridge gracefully with a 4 s timeout.
+  let pgInitialized = false;
+  let pgEventsBound = false;
+  let pgPlatformPaused = false;
+  let pgAudioDisabled = false;
+  let pgAdPaused = false;
+  let pgGameReadySent = false;
+  let pgGameplaySent = false;
+  let pgAutoLocale = null;
+  let pgActiveInterstitial = null;
+  let pgActiveRewarded = null;
+
+  function pgBridge() {
+    const w = getWin();
+    if (!w) return null;
+    try {
+      return w.bridge || w.playgamaBridge || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function pgSuspend(reason, on) {
+    try { audioSuspendCb(reason, !!on); } catch (_) {}
+  }
+
+  function pgReleaseBootHold() {
+    const w = getWin();
+    try {
+      if (w && typeof w.__astralPlaygamaReleaseBoot === "function") w.__astralPlaygamaReleaseBoot();
+    } catch (_) {}
+  }
+
+  function pgSetLoadingProgress(percent) {
+    const b = pgBridge();
+    if (!b) return;
+    const p = Math.max(0, Math.min(100, Number(percent) || 0));
+    try {
+      if (typeof b.setGameLoadingProgress === "function") {
+        b.setGameLoadingProgress(p);
+      } else if (b.platform && typeof b.platform.setGameLoadingProgress === "function") {
+        b.platform.setGameLoadingProgress(p);
+      }
+    } catch (_) {}
+  }
+
+  function pgSendMessage(enumKey, fallback) {
+    const b = pgBridge();
+    if (!b || !b.platform || typeof b.platform.sendMessage !== "function") return;
+    try {
+      const msg = (b.PLATFORM_MESSAGE && b.PLATFORM_MESSAGE[enumKey]) || fallback;
+      b.platform.sendMessage(msg);
+    } catch (_) {}
+  }
+
+  function pgSyncGameplay() {
+    if (!pgInitialized) return;
+    if (gameplayActive && !adInFlight && !pgAdPaused && !pgPlatformPaused) {
+      if (!pgGameplaySent) {
+        pgGameplaySent = true;
+        pgSendMessage("GAMEPLAY_STARTED", "gameplay_started");
+      }
+    } else if (pgGameplaySent) {
+      pgGameplaySent = false;
+      pgSendMessage("GAMEPLAY_STOPPED", "gameplay_stopped");
+    }
+  }
+
+  function pgLoadingFinished() {
+    if (pgGameReadySent) return;
+    const b = pgBridge();
+    if (!b || !pgInitialized) return;
+    pgGameReadySent = true;
+    pgSetLoadingProgress(100);
+    pgSendMessage("GAME_READY", "game_ready");
+  }
+
+  function pgBindEvents(b) {
+    if (pgEventsBound || !b) return;
+    pgEventsBound = true;
+    const ev = (b.EVENT_NAME && typeof b.EVENT_NAME === "object") ? b.EVENT_NAME : {};
+    const pauseEv = ev.PAUSE_STATE_CHANGED || "pause_state_changed";
+    const audioEv = ev.AUDIO_STATE_CHANGED || "audio_state_changed";
+    const interEv = ev.INTERSTITIAL_STATE_CHANGED || "interstitial_state_changed";
+    const rewEv = ev.REWARDED_STATE_CHANGED || "rewarded_state_changed";
+
+    try {
+      if (b.platform && typeof b.platform.on === "function") {
+        b.platform.on(pauseEv, (isPaused) => {
+          pgPlatformPaused = !!isPaused;
+          pgSuspend("playgama-pause", pgPlatformPaused);
+          pgSyncGameplay();
+        });
+        b.platform.on(audioEv, (isEnabled) => {
+          pgAudioDisabled = isEnabled === false;
+          pgSuspend("playgama-audio", pgAudioDisabled);
+        });
+      }
+    } catch (_) {}
+
+    try {
+      if (b.advertisement && typeof b.advertisement.on === "function") {
+        b.advertisement.on(interEv, (state) => {
+          const w = pgActiveInterstitial;
+          if (!w) return;
+          if (state === "opened") {
+            w.onOpen();
+          } else if (state === "closed" || state === "failed") {
+            w.settle(state);
+          }
+        });
+        b.advertisement.on(rewEv, (state) => {
+          const w = pgActiveRewarded;
+          if (!w) return;
+          if (state === "opened") {
+            w.onOpen();
+          } else if (state === "rewarded") {
+            w.rewarded = true;
+          } else if (state === "closed" || state === "failed") {
+            w.settle(state);
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  async function pgStartInit() {
+    const w = getWin();
+    const b = pgBridge();
+    if (!b) {
+      pgInitialized = false;
+      sdkReady = false;
+      return;
+    }
+    let ok = false;
+    try {
+      if (b.isInitialized) {
+        ok = true;
+      } else if (typeof b.initialize === "function") {
+        ok = await withTimeout(
+          Promise.resolve().then(() => b.initialize()).then(() => true).catch(() => false),
+          PLAYGAMA_INIT_TIMEOUT_MS,
+          false,
+        );
+      }
+    } catch (_) {
+      ok = false;
+    }
+    pgInitialized = !!ok;
+    sdkReady = pgInitialized;
+    if (!pgInitialized) return;
+
+    pgBindEvents(b);
+    pgSetLoadingProgress(50);
+
+    try {
+      const rawLang = b.platform && b.platform.language;
+      pgAutoLocale = mapPlaygamaLang(rawLang);
+      if (w) {
+        try { w.__ASTRAL_PLAYGAMA_LOCALE__ = pgAutoLocale; } catch (_) {}
+      }
+    } catch (_) {
+      pgAutoLocale = "en";
+    }
+
+    try {
+      if (b.platform && b.platform.isAudioEnabled === false) {
+        pgAudioDisabled = true;
+        pgSuspend("playgama-audio", true);
+      }
+    } catch (_) {}
+
+    try {
+      if (b.platform && b.platform.isPaused === true) {
+        pgPlatformPaused = true;
+        pgSuspend("playgama-pause", true);
+      }
+    } catch (_) {}
+
+    if (loadingDone) pgLoadingFinished();
+    pgSyncGameplay();
+  }
+
+  function runPlaygamaAd(kind) {
+    const b = pgBridge();
+    const adv = b && b.advertisement;
+    const showFn = adv && (kind === "rewarded" ? adv.showRewarded : adv.showInterstitial);
+    if (!adv || typeof showFn !== "function") {
+      return Promise.resolve({ outcome: "sdk_missing", started: false, rewarded: false });
+    }
+    pgBindEvents(b);
+    return new Promise((resolve) => {
+      let done = false;
+      let timer = null;
+      const waiter = {
+        started: false,
+        rewarded: false,
+        onOpen() {
+          if (done || waiter.started) return;
+          waiter.started = true;
+          pgAdPaused = true;
+          pgSuspend("playgama-ad", true);
+          pgSyncGameplay();
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => waiter.settle("timeout"), PLAYGAMA_AD_PLAY_TIMEOUT_MS);
+        },
+        settle(outcome) {
+          if (done) return;
+          done = true;
+          if (timer) { clearTimeout(timer); timer = null; }
+          if (kind === "rewarded") {
+            if (pgActiveRewarded === waiter) pgActiveRewarded = null;
+          } else {
+            if (pgActiveInterstitial === waiter) pgActiveInterstitial = null;
+          }
+          if (pgAdPaused) {
+            pgAdPaused = false;
+            pgSuspend("playgama-ad", false);
+          }
+          pgSyncGameplay();
+          resolve({ outcome, started: waiter.started, rewarded: waiter.rewarded });
+        },
+      };
+      if (kind === "rewarded") pgActiveRewarded = waiter;
+      else pgActiveInterstitial = waiter;
+      timer = setTimeout(() => waiter.settle("not_started"), PLAYGAMA_AD_START_WINDOW_MS);
+      try {
+        const ret = showFn.call(adv);
+        if (ret && typeof ret.catch === "function") {
+          ret.catch(() => waiter.settle("failed"));
+        }
+      } catch (_) {
+        waiter.settle("error");
+      }
+    });
+  }
+
   async function init(cfg = {}) {
     if (cfg && typeof cfg.onAudioSuspend === "function") {
       audioSuspendCb = cfg.onAudioSuspend;
@@ -1234,6 +1495,12 @@ export function createPortalSDK(opts = {}) {
       return { platform, ready: sdkReady, locale: yandexAutoLocale };
     }
 
+    if (platform === "playgama") {
+      await pgStartInit();
+      pgReleaseBootHold();
+      return { platform, ready: sdkReady, locale: pgAutoLocale };
+    }
+
     if (platform === "gamemonetize") {
       attachGmBridge();
       // Early SDK_GAME_PAUSE may have arrived before the audio callback was registered.
@@ -1274,6 +1541,8 @@ export function createPortalSDK(opts = {}) {
     } else if (platform === "yandex") {
       // Queued automatically when ysdk has not resolved yet (yandexOnInit replays it).
       yandexLoadingReady();
+    } else if (platform === "playgama") {
+      pgLoadingFinished();
     }
   }
 
@@ -1293,6 +1562,8 @@ export function createPortalSDK(opts = {}) {
       gpxAfterLoaded(() => gpxLifecycle("gameStart"));
     } else if (platform === "yandex") {
       yandexSyncGameplay();
+    } else if (platform === "playgama") {
+      pgSyncGameplay();
     }
     return true;
   }
@@ -1310,6 +1581,8 @@ export function createPortalSDK(opts = {}) {
       syncCgLifecycle();
     } else if (platform === "yandex") {
       yandexSyncGameplay();
+    } else if (platform === "playgama") {
+      pgSyncGameplay();
     }
     return true;
   }
@@ -1341,6 +1614,8 @@ export function createPortalSDK(opts = {}) {
   function canRequestCommercialBreak(now = nowFn()) {
     if (!hasAds() || adInFlight) return false;
     const platform = detectPlatform();
+    // Playgama Bridge manages interstitial frequency itself; keep anti-reentrancy above, lift local clear/time gate.
+    if (platform === "playgama") return true;
     // GD counts clears since the last shown break (pre-roll counts as a break); others keep the lifetime count.
     const clearsForGate = platform === "gamedistribution" ? clearsCount - clearsAtLastCommercial : clearsCount;
     if (clearsForGate < minClearsFor(platform)) return false;
@@ -1368,9 +1643,27 @@ export function createPortalSDK(opts = {}) {
     // CrazyGames (I37-02c): mute only inside adStarted.
     // Yandex: pause / mute only inside onOpen (reason "yandex-ad").
     if (platform !== "y8" && platform !== "crazygames") setAudioSuspended(true);
-    // Yandex mutes only inside onOpen (reason "yandex-ad"): undo the generic pre-mute synchronously (keeps the I37 early-mute source contract).
-    if (platform === "yandex") setAudioSuspended(false);
+    // Yandex/Playgama mute only inside onOpen / opened (independent reason): undo generic pre-mute synchronously (keeps the I37 early-mute source contract).
+    if (platform === "yandex" || platform === "playgama") setAudioSuspended(false);
     try {
+      if (platform === "playgama") {
+        pgSyncGameplay();
+        if (!pgInitialized) return { shown: false, reason: "sdk_missing" };
+        let ok = false;
+        let detail = null;
+        try {
+          const res = await runPlaygamaAd("interstitial");
+          ok = res.outcome === "closed" && res.started;
+          if (!ok) detail = res.outcome === "closed" ? "closed_before_open" : res.outcome;
+        } catch (_) {
+          ok = false;
+        }
+        if (ok) {
+          lastCommercialAt = now;
+          clearsAtLastCommercial = clearsCount;
+        }
+        return ok ? { shown: true, reason: "completed" } : { shown: false, reason: "unavailable", detail };
+      }
       if (platform === "yandex") yandexSyncGameplay();
       if (platform === "yandex") {
         if (!yandexYsdk) return { shown: false, reason: "sdk_missing" };
@@ -1575,9 +1868,22 @@ export function createPortalSDK(opts = {}) {
     // CrazyGames (I37-02c): mute only inside adStarted.
     // Yandex: pause / mute only inside onOpen (reason "yandex-ad").
     if (platform !== "y8" && platform !== "crazygames") setAudioSuspended(true);
-    // Yandex mutes only inside onOpen (reason "yandex-ad"): undo the generic pre-mute synchronously (keeps the I37 early-mute source contract).
-    if (platform === "yandex") setAudioSuspended(false);
+    // Yandex/Playgama mute only inside onOpen / opened (independent reason): undo generic pre-mute synchronously (keeps the I37 early-mute source contract).
+    if (platform === "yandex" || platform === "playgama") setAudioSuspended(false);
     try {
+      if (platform === "playgama") {
+        pgSyncGameplay();
+        if (!pgInitialized) return { granted: false, skipped: false, reason: "unavailable", detail: "sdk_missing" };
+        try {
+          const res = await runPlaygamaAd("rewarded");
+          // Grant ONLY when REWARDED_STATE_CHANGED emitted "rewarded".
+          if (res.rewarded) return { granted: true, skipped: false, reason: "rewarded" };
+          if (res.outcome === "closed") return { granted: false, skipped: true, reason: "dismissed" };
+          return { granted: false, skipped: false, reason: "unavailable", detail: res.outcome };
+        } catch (_) {
+          return { granted: false, skipped: false, reason: "unavailable" };
+        }
+      }
       if (platform === "yandex") yandexSyncGameplay();
       if (platform === "yandex") {
         if (!yandexYsdk) return { granted: false, skipped: false, reason: "unavailable", detail: "sdk_missing" };
@@ -1743,7 +2049,7 @@ export function createPortalSDK(opts = {}) {
   }
 
   function isAdInFlight() {
-    return adInFlight || (gdPaused && detectPlatform() === "gamedistribution") || (gpxPaused && detectPlatform() === "gamepix") || (y8Paused && detectPlatform() === "y8") || (gmPaused && detectPlatform() === "gamemonetize") || ((yandexPlatformPaused || yandexAdPaused) && detectPlatform() === "yandex");
+    return adInFlight || (gdPaused && detectPlatform() === "gamedistribution") || (gpxPaused && detectPlatform() === "gamepix") || (y8Paused && detectPlatform() === "y8") || (gmPaused && detectPlatform() === "gamemonetize") || ((yandexPlatformPaused || yandexAdPaused) && detectPlatform() === "yandex") || ((pgPlatformPaused || pgAdPaused) && detectPlatform() === "playgama");
   }
 
   function snapshot() {
@@ -1769,6 +2075,11 @@ export function createPortalSDK(opts = {}) {
       yandexAdPaused,
       yandexInitialized: !!yandexYsdk,
       yandexAutoLocale,
+      playgamaPlatformPaused: pgPlatformPaused,
+      playgamaAdPaused: pgAdPaused,
+      playgamaAudioDisabled: pgAudioDisabled,
+      playgamaInitialized: pgInitialized,
+      playgamaAutoLocale: pgAutoLocale,
     };
   }
 
@@ -1792,6 +2103,7 @@ export function createPortalSDK(opts = {}) {
     isAdInFlight,
     snapshot,
     getYandexAutoLocale: () => yandexAutoLocale,
+    getPlaygamaAutoLocale: () => pgAutoLocale,
   };
 }
 

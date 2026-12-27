@@ -142,6 +142,8 @@ export const catalog = Object.freeze({
       "badge2": "二",
       "badge3": "三",
       "nextBeat": "再看下一拍",
+        "diverged": "当前走法已偏离金色路线。重置后可从第 1 步重新跟随，已解锁的提示会保留。",
+        "resetShowStep1": "重置并查看第 1 步",
       "foot": "只看第 1 层「机制启发」不降星，也不记为提示通关。展开第 2 层或第 3 层才记为提示通关；无提示再通关可升级为独立通关。"
     },
     "chart": {
@@ -533,6 +535,7 @@ export const catalog = Object.freeze({
       "north03Pull": "先推不动。站到箱前、背对箱子，再朝离开箱子的方向走一步即可牵拉。方向键或 WASD 同样生效。",
       "north03PullTouch": "先推不动。站到箱前、背对箱子，再朝离开箱子的方向滑动一步即可牵拉。",
       "swipeTapHint": "在棋盘上滑动来移动",
+        "resetStuckTip": "卡住了？点「提示」看看思路。",
       "dismiss": "知道了"
     },
     "save": {
